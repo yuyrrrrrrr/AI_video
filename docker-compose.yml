@@ -1,0 +1,53 @@
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: ai_videos
+      POSTGRES_USER: ai_videos
+      POSTGRES_PASSWORD: ai_videos
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ai_videos -d ai_videos"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  backend:
+    build: ./backend
+    environment:
+      AI_VIDEOS_ENVIRONMENT: ${AI_VIDEOS_ENVIRONMENT:-development}
+      AI_VIDEOS_LOG_LEVEL: ${AI_VIDEOS_LOG_LEVEL:-INFO}
+      AI_VIDEOS_DATABASE_URL: postgresql+psycopg://ai_videos:ai_videos@db:5432/ai_videos
+      AI_VIDEOS_STORAGE_ROOT: /data/storage
+      AI_VIDEOS_CORS_ORIGINS: '["http://localhost:5173","http://localhost:8080"]'
+      AI_VIDEOS_LLM_PRIMARY_PROVIDER: ${AI_VIDEOS_LLM_PRIMARY_PROVIDER:-qwen}
+      AI_VIDEOS_LLM_BACKUP_PROVIDER: ${AI_VIDEOS_LLM_BACKUP_PROVIDER:-doubao}
+      AI_VIDEOS_LLM_TIMEOUT_SECONDS: ${AI_VIDEOS_LLM_TIMEOUT_SECONDS:-30}
+      AI_VIDEOS_LLM_MAX_RETRIES: ${AI_VIDEOS_LLM_MAX_RETRIES:-2}
+      AI_VIDEOS_QWEN_BASE_URL: ${AI_VIDEOS_QWEN_BASE_URL:-https://dashscope.aliyuncs.com/compatible-mode/v1}
+      AI_VIDEOS_QWEN_API_KEY: ${AI_VIDEOS_QWEN_API_KEY:-}
+      AI_VIDEOS_QWEN_MODEL: ${AI_VIDEOS_QWEN_MODEL:-qwen3-vl-plus}
+      AI_VIDEOS_DOUBAO_BASE_URL: ${AI_VIDEOS_DOUBAO_BASE_URL:-https://ark.cn-beijing.volces.com/api/v3}
+      AI_VIDEOS_DOUBAO_API_KEY: ${AI_VIDEOS_DOUBAO_API_KEY:-}
+      AI_VIDEOS_DOUBAO_MODEL: ${AI_VIDEOS_DOUBAO_MODEL:-doubao-seed-2-2-turbo-261215}
+    ports:
+      - "8000:8000"
+    volumes:
+      - storage_data:/data/storage
+    depends_on:
+      db:
+        condition: service_healthy
+
+  frontend:
+    build: ./frontend
+    ports:
+      - "8080:80"
+    depends_on:
+      - backend
+
+volumes:
+  postgres_data:
+  storage_data:
