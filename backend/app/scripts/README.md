@@ -2,24 +2,28 @@
 
 运维与初始化脚本。
 
-## 数据库初始化
+## 数据库迁移
 
-SQL 脚本位于 `sql/`：
+SQL 脚本按编号放在 `sql/`：
 
-- `sql/001_init_schema.sql`：v1 全部表结构（项目、素材、任务、分析结果、草稿、导出、模型路由、模型调用记录）
+- `sql/001_init_schema.sql`：v1 全部表结构
 - `sql/002_seed_defaults.sql`：默认大模型路由（通义千问主力 → 豆包备选）
 
-在宿主机执行（需要 psql）：
+推荐用迁移器按顺序执行（自动记录到 `schema_migrations`，可重复运行）：
 
 ```bash
-psql "postgresql://ai_videos:ai_videos@localhost:5432/ai_videos" \
-  -f app/scripts/sql/001_init_schema.sql \
-  -f app/scripts/sql/002_seed_defaults.sql
+cd backend
+.venv/Scripts/python.exe -m app.scripts.migrate
+# 或指定 DSN：
+.venv/Scripts/python.exe -m app.scripts.migrate --database-url postgresql+psycopg://ai_videos:ai_videos@localhost:5444/ai_videos
 ```
 
-或通过 Docker Compose 的 db 容器执行：
+默认读取环境变量 `AI_VIDEOS_DATABASE_URL`（先启动数据库：`docker compose up -d db`）。
+
+也可以直接用 psql：
 
 ```bash
-docker compose exec -T db psql -U ai_videos -d ai_videos < backend/app/scripts/sql/001_init_schema.sql
-docker compose exec -T db psql -U ai_videos -d ai_videos < backend/app/scripts/sql/002_seed_defaults.sql
+psql "postgresql://ai_videos:ai_videos@localhost:5444/ai_videos" \
+  -f app/scripts/sql/001_init_schema.sql \
+  -f app/scripts/sql/002_seed_defaults.sql
 ```

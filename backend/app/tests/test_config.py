@@ -1,7 +1,9 @@
+from pathlib import Path
+
 import pytest
 from pydantic import ValidationError
 
-from app.config import Settings
+from app.config import REPO_ROOT, Settings
 
 
 def test_settings_defaults():
@@ -37,3 +39,12 @@ def test_settings_rejects_invalid_number(monkeypatch):
 
     with pytest.raises(ValidationError):
         Settings(_env_file=None)
+
+
+def test_relative_storage_root_is_resolved_against_repo_root():
+    settings = Settings(_env_file=None, storage_root="storage")
+    assert settings.storage_root == (REPO_ROOT / "storage").resolve()
+
+    absolute = REPO_ROOT / "abs-storage"
+    settings_abs = Settings(_env_file=None, storage_root=str(absolute))
+    assert settings_abs.storage_root == absolute
