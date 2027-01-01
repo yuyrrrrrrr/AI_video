@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 
+import { DistributionPanel } from './DistributionPanel'
+
 import {
   CATEGORY_SOURCE_LABELS,
   CONTENT_CATEGORIES,
@@ -803,6 +805,8 @@ function ExportPanel({
           )}
         </div>
       )}
+
+      {latest && latest.status === 'succeeded' && <DistributionPanel exportId={latest.id} />}
 
       {exports.length > 1 && (
         <div className="export-history">

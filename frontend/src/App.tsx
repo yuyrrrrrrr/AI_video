@@ -230,7 +230,7 @@ function Overview({
       </ol>
 
       <p className="footnote">
-        功能按 <code>research/v1-editing/issues/</code> 的阻塞顺序推进；当前已完成 ticket 01–05。
+        功能按 <code>research/v1-editing/issues/</code> 的阻塞顺序推进；v1 全部 ticket（01–14）已完成。
       </p>
     </section>
   )

@@ -1233,3 +1233,93 @@ a.button {
   flex-direction: column;
   gap: 8px;
 }
+
+/* ── 宣发物料（ticket 14） ── */
+
+.distribution-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 8px;
+  padding-top: 10px;
+  border-top: 1px dashed #e4e7eb;
+}
+
+.distribution-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 12px;
+}
+
+.dist-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px;
+  border: 1px solid #e4e7eb;
+  border-radius: 10px;
+  background: #f8fafc;
+  font-size: 12px;
+}
+
+.dist-card-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.dist-platform {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.dist-title {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.dist-body {
+  color: #3e4c59;
+  white-space: pre-wrap;
+}
+
+.dist-hashtags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.hashtag-chip {
+  padding: 0 6px;
+  border-radius: 4px;
+  background: #eef2f7;
+  color: #52606d;
+}
+
+.dist-extra {
+  color: #52606d;
+}
+
+.dist-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.input.tiny-wide {
+  flex: 1;
+  min-width: 120px;
+  padding: 4px 8px;
+  font-size: 12px;
+}
+
+.dist-status-published {
+  background: #e3f5e9;
+  color: #1e8e4e;
+}
+
+.dist-status-failed {
+  background: #fdecec;
+  color: #c53030;
+}

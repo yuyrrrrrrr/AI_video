@@ -4,10 +4,10 @@
 
 **Blocked by:** 10, 12
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] `app/agents/distribution/` 五文件齐全且 graph 可编译；生成接口为三平台各产出一条记录，物料字段完整（`hashtags` 为列表）
-- [ ] 唯一约束 `(export_id, platform)` 生效；仅导出成功的成片可生成（未成功返回明确业务错误）
-- [ ] 重新生成覆盖物料并重置状态为 `pending`、清空 `published_url` / `failure_reason`，记录行保留
-- [ ] `PATCH` 状态流转 `pending → published`（带 `published_url`、`published_at`）/ `failed`（带 `failure_reason`）与回退可用；非法状态值被拒绝
-- [ ] HTTP API 集成测试（fake 大模型适配器）覆盖生成 / 重新生成 / 状态回填 / 非法输入；前端 `pnpm typecheck` 与 `pnpm build` 通过，宣发卡片可用
+- [x] `app/agents/distribution/` 五文件齐全且 graph 可编译；生成接口为三平台各产出一条记录，物料字段完整（`hashtags` 为列表）
+- [x] 唯一约束 `(export_id, platform)` 生效；仅导出成功的成片可生成（未成功返回明确业务错误）
+- [x] 重新生成覆盖物料并重置状态为 `pending`、清空 `published_url` / `failure_reason`，记录行保留
+- [x] `PATCH` 状态流转 `pending → published`（带 `published_url`、`published_at`）/ `failed`（带 `failure_reason`）与回退可用；非法状态值被拒绝
+- [x] HTTP API 集成测试（fake 大模型适配器）覆盖生成 / 重新生成 / 状态回填 / 非法输入；前端 `pnpm typecheck` 与 `pnpm build` 通过，宣发卡片可用

@@ -98,4 +98,4 @@ pnpm build
 - [x] ticket 10：成片导出渲染（合规强制校验、失败重试、ffmpeg 多选段拼接 1080×1920/30fps H.264+AAC、横屏居中裁切、ASS/libass 字幕与片尾 3 秒科普提示语、Range 下载、前端导出面板）
 - [x] ticket 11：批量导出 zip（多选草稿创建批次、逐条渲染打包 zip、进度与部分失败报告、失败项重试、前端多选与批次面板）
 - [x] ticket 13：点子王 agent（同步生成选题 ideation.topics、素材上下文、兜底失败不落库、编辑 / 采用互斥 / 取消采用 API、前端选题面板并接入草稿选题选择）
-- [ ] 宣发（见 `research/v1-editing/issues/`）
+- [x] ticket 14：宣发 agent（半自动；三平台发布物料生成 distribution.copy / 重新生成覆盖并重置状态 / 发布状态回填与回退 / 预留发布端口；前端成片宣发卡片）

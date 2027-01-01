@@ -3,6 +3,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.health import router as health_router
 from app.api.clips import router as clips_router
+from app.api.distribution import router as distribution_router
 from app.api.drafts import router as drafts_router
 from app.api.export_batches import router as export_batches_router
 from app.api.exports import router as exports_router
@@ -44,6 +45,7 @@ def create_app() -> FastAPI:
     app.include_router(exports_router, prefix=settings.api_prefix)
     app.include_router(export_batches_router, prefix=settings.api_prefix)
     app.include_router(topics_router, prefix=settings.api_prefix)
+    app.include_router(distribution_router, prefix=settings.api_prefix)
     return app
 
 

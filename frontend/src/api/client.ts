@@ -688,3 +688,58 @@ export function adoptTopic(topicId: string): Promise<Topic> {
 export function unadoptTopic(topicId: string): Promise<Topic> {
   return apiFetch<Topic>(`/api/v1/topics/${topicId}/adopt`, { method: 'DELETE' })
 }
+
+
+// ── 宣发（半自动，ticket 14） ──
+
+export type DistributionPlatform = 'douyin' | 'xiaohongshu' | 'shipinhao'
+
+export interface DistributionPost {
+  id: string
+  export_id: string
+  platform: DistributionPlatform
+  title: string
+  body: string
+  hashtags: string[]
+  cover_suggestion: string | null
+  schedule_suggestion: string | null
+  status: 'pending' | 'published' | 'failed'
+  published_url: string | null
+  failure_reason: string | null
+  generated_at: string
+  published_at: string | null
+  updated_at: string
+}
+
+export const PLATFORM_LABELS: Record<string, string> = {
+  douyin: '抖音',
+  xiaohongshu: '小红书',
+  shipinhao: '视频号',
+}
+
+export const DISTRIBUTION_STATUS_LABELS: Record<string, string> = {
+  pending: '待发布',
+  published: '已发布',
+  failed: '失败',
+}
+
+export function generateDistribution(exportId: string): Promise<{ posts: DistributionPost[] }> {
+  return apiFetch<{ posts: DistributionPost[] }>(
+    `/api/v1/exports/${exportId}/distribution/generate`,
+    { method: 'POST' },
+  )
+}
+
+export function fetchDistribution(exportId: string): Promise<DistributionPost[]> {
+  return apiFetch<DistributionPost[]>(`/api/v1/exports/${exportId}/distribution`)
+}
+
+export function updateDistributionPost(
+  postId: string,
+  payload: { status: string; published_url?: string | null; failure_reason?: string | null },
+): Promise<DistributionPost> {
+  return apiFetch<DistributionPost>(`/api/v1/distribution-posts/${postId}`, {
+    method: 'PATCH',
+    body: JSON.stringify(payload),
+  })
+}
