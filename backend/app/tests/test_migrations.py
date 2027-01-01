@@ -9,7 +9,7 @@ def test_migrations_apply_idempotently():
     admin, db_name, test_dsn = create_temp_database()
     try:
         first = apply_migrations(test_dsn)
-        assert first == ["001_init_schema.sql", "002_seed_defaults.sql"]
+        assert first == ["001_init_schema.sql", "002_seed_defaults.sql", "003_agent_tables.sql"]
 
         second = apply_migrations(test_dsn)
         assert second == []
@@ -25,6 +25,9 @@ def test_migrations_apply_idempotently():
                     "draft_segments",
                     "llm_call_logs",
                     "llm_routing",
+                    "topics",
+                    "scripts",
+                    "distribution_posts",
                 ):
                     cur.execute("SELECT to_regclass(%s)", (table,))
                     assert cur.fetchone()[0] is not None

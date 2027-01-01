@@ -7,10 +7,10 @@
 
 **Blocked by:** 05
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] `langgraph` 依赖加入 `pyproject.toml`；`backend/app/agents/` 包与 `common.py`（`AgentType` 与能力名常量）存在
-- [ ] 大模型工厂提供 agent 节点可用的调用形态：结构化输出、`capability` 写入命名空间能力名、`prompt_version` 有值、三层兜底与调用记录保持生效
-- [ ] 迁移 `003_agent_tables.sql` 幂等可执行并被迁移器记录到 `schema_migrations`：`topics` / `scripts` / `distribution_posts` 三张表含外键、CHECK 与唯一约束 `(export_id, platform)`
-- [ ] 四个 agent 子包的五文件约定写入仓库文档（ADR-0002 已记录），后续 agent 按此落地
-- [ ] 测试：迁移测试覆盖 003 表结构与约束；`llm_call_logs` 中能力命名空间与 `prompt_version` 的断言通过
+- [x] `langgraph` 依赖加入 `pyproject.toml`；`backend/app/agents/` 包与 `common.py`（`AgentType` 与能力名常量）存在
+- [x] 大模型工厂提供 agent 节点可用的调用形态：结构化输出、`capability` 写入命名空间能力名、`prompt_version` 有值、三层兜底与调用记录保持生效
+- [x] 迁移 `003_agent_tables.sql` 幂等可执行并被迁移器记录到 `schema_migrations`：`topics` / `scripts` / `distribution_posts` 三张表含外键、CHECK 与唯一约束 `(export_id, platform)`
+- [x] 四个 agent 子包的五文件约定写入仓库文档（ADR-0002 已记录），后续 agent 按此落地
+- [x] 测试：迁移测试覆盖 003 表结构与约束；`llm_call_logs` 中能力命名空间与 `prompt_version` 的断言通过
