@@ -3,6 +3,7 @@ from uuid import UUID
 from fastapi import APIRouter
 from pydantic import BaseModel
 
+from app.service import compliance as compliance_service
 from app.service import drafts as draft_service
 
 router = APIRouter(tags=["drafts"])
@@ -32,6 +33,10 @@ class SegmentOrderRequest(BaseModel):
 
 class SubtitleUpdateRequest(BaseModel):
     text: str
+
+
+class DraftCategoryUpdateRequest(BaseModel):
+    content_category: str
 
 
 @router.post("/projects/{project_id}/drafts/generate", status_code=202)
@@ -89,6 +94,24 @@ def update_draft_segment(draft_id: UUID, segment_id: int, payload: SegmentUpdate
 def delete_draft_segment(draft_id: UUID, segment_id: int):
     """删除选段（至少保留一个选段），自动重算时间轴与字幕。"""
     return draft_service.delete_draft_segment(draft_id, segment_id)
+
+
+@router.get("/drafts/{draft_id}/compliance")
+def get_draft_compliance(draft_id: UUID):
+    """对草稿最终字幕文本做违禁词 / 敏感词审查，返回命中项、确认状态、能否导出与科普提示语。"""
+    return compliance_service.check_draft_compliance(draft_id)
+
+
+@router.post("/drafts/{draft_id}/compliance/acknowledge")
+def acknowledge_draft_compliance(draft_id: UUID):
+    """显式确认命中项（确认状态持久化；草稿内容再改动时重置）。"""
+    return compliance_service.acknowledge_draft_compliance(draft_id)
+
+
+@router.patch("/drafts/{draft_id}/category")
+def update_draft_category(draft_id: UUID, payload: DraftCategoryUpdateRequest):
+    """草稿层手动修改内容分类（来源变 manual），科普提示语开关同步更新。"""
+    return draft_service.update_draft_category(draft_id, payload.content_category)
 
 
 @router.patch("/drafts/{draft_id}/subtitles/{subtitle_id}")

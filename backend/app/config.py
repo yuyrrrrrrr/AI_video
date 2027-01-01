@@ -72,6 +72,9 @@ class Settings(BaseSettings):
     keyframe_max_long_edge: int = 512
     keyframe_jpeg_quality: int = 80
 
+    # 合规审查：可编辑的种子违禁词库文件（禁止类 / 提示类）
+    compliance_lexicon_path: Path = Path("backend/app/resources/compliance_lexicon.json")
+
     # 大模型工厂：通义千问（主力）→ 豆包（备选）
     llm_primary_provider: str = "qwen"
     llm_backup_provider: str = "doubao"
@@ -97,6 +100,11 @@ class Settings(BaseSettings):
     @field_validator("face_detector_model_path")
     @classmethod
     def _resolve_model_path(cls, value: Path) -> Path:
+        return value if value.is_absolute() else (REPO_ROOT / value).resolve()
+
+    @field_validator("compliance_lexicon_path")
+    @classmethod
+    def _resolve_lexicon_path(cls, value: Path) -> Path:
         return value if value.is_absolute() else (REPO_ROOT / value).resolve()
 
 

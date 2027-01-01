@@ -2,16 +2,23 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 
 import {
   CATEGORY_SOURCE_LABELS,
+  CONTENT_CATEGORIES,
+  acknowledgeDraftCompliance,
   addDraftSegment,
   clipMediaUrl,
   deleteDraftSegment,
   describeError,
+  fetchDraftCompliance,
   fetchProjectScripts,
   reorderDraftSegments,
+  updateDraftCategory,
   updateDraftSegment,
   updateDraftSubtitle,
   updateScript,
   type Clip,
+  type ComplianceHit,
+  type ComplianceResult,
+  type ContentCategory,
   type Draft,
   type DraftSegment,
   type DraftSubtitle,
@@ -44,7 +51,50 @@ export function DraftEditor({ draft, clips, onUpdated }: DraftEditorProps) {
   const [playing, setPlaying] = useState(false)
   const [segmentIndex, setSegmentIndex] = useState(0)
   const [draftTime, setDraftTime] = useState(0)
+  const [compliance, setCompliance] = useState<ComplianceResult | null>(null)
+  const [acknowledging, setAcknowledging] = useState(false)
+  const [categorySaving, setCategorySaving] = useState(false)
   const videoRef = useRef<HTMLVideoElement | null>(null)
+
+  const reloadCompliance = useCallback(async () => {
+    try {
+      setCompliance(await fetchDraftCompliance(draft.id))
+    } catch {
+      setCompliance(null)
+    }
+  }, [draft.id])
+
+  useEffect(() => {
+    reloadCompliance()
+  }, [reloadCompliance, draft.updated_at, draft.subtitles.map((s) => s.text).join('|')])
+
+  const handleAcknowledge = async () => {
+    setAcknowledging(true)
+    try {
+      setCompliance(await acknowledgeDraftCompliance(draft.id))
+      setNotice('已确认命中项，确认状态已保存（再次修改草稿后需重新确认）')
+    } catch (err) {
+      setError(describeError(err))
+    } finally {
+      setAcknowledging(false)
+    }
+  }
+
+  const handleCategoryChange = async (category: ContentCategory) => {
+    setCategorySaving(true)
+    try {
+      const updated = await updateDraftCategory(draft.id, category)
+      onUpdated(updated)
+      setNotice('草稿分类已保存（来源：手动），科普提示语已同步')
+    } catch (err) {
+      setError(describeError(err))
+    } finally {
+      setCategorySaving(false)
+    }
+  }
+
+  const hitsForSubtitle = (index: number) =>
+    compliance?.hits.filter((hit) => hit.subtitle_index === index) ?? []
 
   const offsets = segmentOffsets(draft)
   const segmentIdsKey = draft.segments.map((seg) => seg.id).join(',')
@@ -150,12 +200,81 @@ export function DraftEditor({ draft, clips, onUpdated }: DraftEditorProps) {
         <span className="badge">
           目标 {draft.target_duration_seconds} 秒 · 实际 {draft.total_duration_seconds.toFixed(1)} 秒
         </span>
+        <select
+          className="input select compact"
+          value={draft.content_category ?? '知识科普'}
+          disabled={categorySaving}
+          onChange={(event) => handleCategoryChange(event.target.value as ContentCategory)}
+          title="草稿内容分类（手动修改后来源为 manual）"
+        >
+          {CONTENT_CATEGORIES.map((category) => (
+            <option key={category} value={category}>
+              {category}
+            </option>
+          ))}
+        </select>
         <span className="badge">
-          分类：{draft.content_category ?? '未分类'}（
-          {CATEGORY_SOURCE_LABELS[draft.category_source ?? ''] ?? draft.category_source ?? '—'}）
+          来源：{CATEGORY_SOURCE_LABELS[draft.category_source ?? ''] ?? draft.category_source ?? '—'}
         </span>
         {draft.includes_disclaimer && <span className="badge">含科普提示语</span>}
       </div>
+
+      {compliance && (
+        <div className={compliance.can_export ? 'compliance-box ok' : 'compliance-box warning'}>
+          <div className="compliance-summary">
+            {compliance.hits.length === 0 ? (
+              <span>合规审查通过：未命中违禁词 / 敏感词</span>
+            ) : (
+              <span>
+                合规审查命中 {compliance.hits.length} 处
+                {compliance.acknowledged ? '（已显式确认）' : '（需修改字幕或显式确认后才能导出）'}
+              </span>
+            )}
+            {compliance.requires_ack && !compliance.acknowledged && (
+              <button
+                type="button"
+                className="button small"
+                onClick={handleAcknowledge}
+                disabled={acknowledging}
+              >
+                {acknowledging ? '确认中…' : '我已确认，继续导出'}
+              </button>
+            )}
+          </div>
+          {compliance.hits.length > 0 && (
+            <ul className="hit-list">
+              {compliance.hits.map((hit, index) => (
+                <li key={`${hit.term}-${hit.subtitle_index}-${index}`}>
+                  <button
+                    type="button"
+                    className={`hit-link ${hit.risk_level}`}
+                    onClick={() => {
+                      document
+                        .getElementById(`subtitle-row-${hit.subtitle_index}`)
+                        ?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+                    }}
+                  >
+                    <span className="hit-term">{hit.matched_text}</span>
+                    <span className="hit-meta">
+                      {hit.risk_label} · 词库词「{hit.term}」 · 第 {hit.subtitle_index + 1} 行（
+                      {hit.start_seconds.toFixed(1)}s–{hit.end_seconds.toFixed(1)}s）
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+          <div className="disclaimer-line">
+            {compliance.includes_disclaimer && compliance.disclaimer_text ? (
+              <span>
+                科普提示语（片尾最后 3 秒叠加）：<strong>{compliance.disclaimer_text}</strong>
+              </span>
+            ) : (
+              <span className="muted">非知识科普分类，不叠加科普提示语。</span>
+            )}
+          </div>
+        </div>
+      )}
 
       <div className="editor-layout">
         {/* 9:16 预览播放器：使用对应素材版本（就绪工作副本），叠加当前字幕 */}
@@ -241,10 +360,12 @@ export function DraftEditor({ draft, clips, onUpdated }: DraftEditorProps) {
 
           <div className="analysis-section">
             <div className="analysis-title">字幕（{draft.subtitles.length} 行，可编辑）</div>
-            {draft.subtitles.map((subtitle) => (
+            {draft.subtitles.map((subtitle, index) => (
               <SubtitleRow
                 key={subtitle.id}
+                rowIndex={index}
                 subtitle={subtitle}
+                hits={hitsForSubtitle(index)}
                 onSave={(text) => run(() => updateDraftSubtitle(draft.id, subtitle.id, text))}
               />
             ))}
@@ -398,10 +519,14 @@ function AddSegmentForm({
 }
 
 function SubtitleRow({
+  rowIndex,
   subtitle,
+  hits,
   onSave,
 }: {
+  rowIndex: number
   subtitle: DraftSubtitle
+  hits: ComplianceHit[]
   onSave: (text: string) => void
 }) {
   const [text, setText] = useState(subtitle.text)
@@ -413,29 +538,46 @@ function SubtitleRow({
   const changed = text.trim() !== '' && text.trim() !== subtitle.text
 
   return (
-    <div className="subtitle-row">
-      <span className="time-tag">
-        {subtitle.start_seconds.toFixed(1)}s–{subtitle.end_seconds.toFixed(1)}s
-      </span>
-      <input
-        className="input"
-        value={text}
-        onChange={(event) => setText(event.target.value)}
-        onBlur={() => {
-          if (changed) onSave(text)
-        }}
-        onKeyDown={(event) => {
-          if (event.key === 'Enter' && changed) onSave(text)
-        }}
-      />
-      <button
-        type="button"
-        className="button small"
-        disabled={!changed}
-        onClick={() => onSave(text)}
-      >
-        保存
-      </button>
+    <div
+      id={`subtitle-row-${rowIndex}`}
+      className={hits.length > 0 ? 'subtitle-block has-hit' : 'subtitle-block'}
+    >
+      <div className="subtitle-row">
+        <span className="time-tag">
+          {subtitle.start_seconds.toFixed(1)}s–{subtitle.end_seconds.toFixed(1)}s
+        </span>
+        <input
+          className={hits.length > 0 ? 'input hit-input' : 'input'}
+          value={text}
+          onChange={(event) => setText(event.target.value)}
+          onBlur={() => {
+            if (changed) onSave(text)
+          }}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter' && changed) onSave(text)
+          }}
+        />
+        <button
+          type="button"
+          className="button small"
+          disabled={!changed}
+          onClick={() => onSave(text)}
+        >
+          保存
+        </button>
+      </div>
+      {hits.length > 0 && (
+        <div className="hit-tags">
+          {hits.map((hit, index) => (
+            <span
+              key={`${hit.term}-${index}`}
+              className={hit.risk_level === 'forbidden' ? 'hit-tag forbidden' : 'hit-tag warning'}
+            >
+              {hit.risk_label}：{hit.matched_text}（{hit.term}）
+            </span>
+          ))}
+        </div>
+      )}
     </div>
   )
 }

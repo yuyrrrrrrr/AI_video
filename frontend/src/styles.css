@@ -942,3 +942,115 @@ a.button {
   resize: vertical;
   color: #1f2933;
 }
+
+/* ── 合规审查（ticket 09） ── */
+
+.compliance-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  font-size: 13px;
+}
+
+.compliance-box.ok {
+  border: 1px solid #bfe3cc;
+  background: #f1faf4;
+  color: #1e7b45;
+}
+
+.compliance-box.warning {
+  border: 1px solid #f3c9c9;
+  background: #fff6f6;
+  color: #a12c2c;
+}
+
+.compliance-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.hit-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.hit-link {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 8px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: #ffffff;
+  cursor: pointer;
+  font-size: 12px;
+  text-align: left;
+}
+
+.hit-link.forbidden .hit-term {
+  color: #c53030;
+  font-weight: 600;
+}
+
+.hit-link.warning .hit-term {
+  color: #a05a00;
+  font-weight: 600;
+}
+
+.hit-meta {
+  color: #52606d;
+}
+
+.disclaimer-line {
+  font-size: 12px;
+  color: #52606d;
+}
+
+.subtitle-block {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 2px 4px;
+  border-radius: 8px;
+}
+
+.subtitle-block.has-hit {
+  background: #fff5f5;
+}
+
+.input.hit-input {
+  border-color: #e57373;
+  background: #fffafa;
+}
+
+.hit-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-left: 82px;
+}
+
+.hit-tag {
+  padding: 0 6px;
+  border-radius: 4px;
+  font-size: 11px;
+}
+
+.hit-tag.forbidden {
+  background: #fdecec;
+  color: #c53030;
+}
+
+.hit-tag.warning {
+  background: #fff4e0;
+  color: #a05a00;
+}

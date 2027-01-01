@@ -329,6 +329,7 @@ export interface Draft {
   content_category: ContentCategory | null
   category_source: 'llm' | 'fallback' | 'manual' | null
   includes_disclaimer: boolean
+  compliance_acknowledged_at: string | null
   created_at: string
   updated_at: string
   total_duration_seconds: number
@@ -514,5 +515,48 @@ export function testLlm(prompt?: string): Promise<LlmTestResponse> {
   return apiFetch<LlmTestResponse>('/api/v1/llm/test', {
     method: 'POST',
     body: JSON.stringify(prompt && prompt.trim() ? { prompt: prompt.trim() } : {}),
+  })
+}
+
+
+// ── 合规审查与科普提示语（ticket 09） ──
+
+export interface ComplianceHit {
+  term: string
+  risk_level: 'forbidden' | 'warning'
+  risk_label: string
+  subtitle_index: number
+  start_seconds: number
+  end_seconds: number
+  matched_text: string
+}
+
+export interface ComplianceResult {
+  draft_id: string
+  hits: ComplianceHit[]
+  requires_ack: boolean
+  acknowledged: boolean
+  can_export: boolean
+  includes_disclaimer: boolean
+  disclaimer_text: string | null
+}
+
+export function fetchDraftCompliance(draftId: string): Promise<ComplianceResult> {
+  return apiFetch<ComplianceResult>(`/api/v1/drafts/${draftId}/compliance`)
+}
+
+export function acknowledgeDraftCompliance(draftId: string): Promise<ComplianceResult> {
+  return apiFetch<ComplianceResult>(`/api/v1/drafts/${draftId}/compliance/acknowledge`, {
+    method: 'POST',
+  })
+}
+
+export function updateDraftCategory(
+  draftId: string,
+  category: ContentCategory,
+): Promise<Draft> {
+  return apiFetch<Draft>(`/api/v1/drafts/${draftId}/category`, {
+    method: 'PATCH',
+    body: JSON.stringify({ content_category: category }),
   })
 }

@@ -8,7 +8,7 @@ from app.service import tasks
 
 DRAFT_COLUMNS = (
     "id, project_id, title, target_duration_seconds, content_category, category_source, "
-    "includes_disclaimer, created_at, updated_at"
+    "includes_disclaimer, compliance_acknowledged_at, created_at, updated_at"
 )
 
 
@@ -21,6 +21,7 @@ def _draft_dict(cur, row: dict) -> dict:
         "content_category": row["content_category"],
         "category_source": row["category_source"],
         "includes_disclaimer": bool(row["includes_disclaimer"]),
+        "compliance_acknowledged_at": row.get("compliance_acknowledged_at"),
         "created_at": row["created_at"],
         "updated_at": row["updated_at"],
     }
@@ -210,6 +211,10 @@ def _recompute_draft(cur, draft_id) -> None:
 
     draft_id = str(draft_id)
     cur.execute(
+        "SELECT content_category, category_source FROM drafts WHERE id = %s", (draft_id,)
+    )
+    current_draft = cur.fetchone()
+    cur.execute(
         "SELECT id, clip_id, order_index, source_start_seconds, source_end_seconds "
         "FROM draft_segments WHERE draft_id = %s ORDER BY order_index, id",
         (draft_id,),
@@ -326,9 +331,19 @@ def _recompute_draft(cur, draft_id) -> None:
     else:
         content_category, category_source = None, None
 
+    # 草稿层手动分类（manual）不被选段改动覆盖
+    if (
+        current_draft is not None
+        and current_draft["category_source"] == "manual"
+        and current_draft["content_category"] in CONTENT_CATEGORIES
+    ):
+        content_category = current_draft["content_category"]
+        category_source = "manual"
+
     cur.execute(
         "UPDATE drafts SET content_category = %s, category_source = %s, "
-        "includes_disclaimer = %s, updated_at = now() WHERE id = %s",
+        "includes_disclaimer = %s, compliance_acknowledged_at = NULL, updated_at = now() "
+        "WHERE id = %s",
         (
             content_category,
             category_source,
@@ -492,5 +507,31 @@ def update_draft_subtitle(draft_id, subtitle_id: int, text: str) -> dict:
         )
         if cur.fetchone() is None:
             raise AppError("subtitle_not_found", "字幕不存在", 404)
-        cur.execute("UPDATE drafts SET updated_at = now() WHERE id = %s", (str(draft_id),))
+        cur.execute(
+            "UPDATE drafts SET compliance_acknowledged_at = NULL, updated_at = now() "
+            "WHERE id = %s",
+            (str(draft_id),),
+        )
+        return _fetch_draft(cur, draft_id)
+
+
+def update_draft_category(draft_id, category: str) -> dict:
+    """草稿层手动修改内容分类（来源 manual），同步科普提示语标志并重置合规确认。"""
+    from app.service.clips import CONTENT_CATEGORIES
+
+    category = (category or "").strip()
+    if category not in CONTENT_CATEGORIES:
+        raise AppError(
+            "invalid_category",
+            "内容分类必须是：知识科普 / 店面宣传 / 日常活动展示 / 顾客体验",
+            400,
+        )
+    with open_connection() as conn, conn.cursor() as cur:
+        _require_draft_row(cur, draft_id)
+        cur.execute(
+            "UPDATE drafts SET content_category = %s, category_source = 'manual', "
+            "includes_disclaimer = %s, compliance_acknowledged_at = NULL, updated_at = now() "
+            "WHERE id = %s",
+            (category, category == "知识科普", str(draft_id)),
+        )
         return _fetch_draft(cur, draft_id)
