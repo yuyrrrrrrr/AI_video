@@ -11,7 +11,11 @@ import {
   deleteClip,
   describeError,
   fetchClipAnalysis,
+  fetchDrafts,
   fetchProject,
+  fetchProjectJobs,
+  fetchProjectTopics,
+  generateDrafts,
   retryClip,
   updateClipCategory,
   updateClipMasking,
@@ -19,7 +23,9 @@ import {
   type Clip,
   type ClipAnalysis,
   type ContentCategory,
+  type Draft,
   type ProjectDetail,
+  type Topic,
 } from '../api/client'
 
 interface SelectedFile {
@@ -264,7 +270,234 @@ export function ProjectDetailPage() {
           ))}
         </div>
       )}
+
+      <DraftsSection projectId={project.id} clips={project.clips} />
     </section>
+  )
+}
+
+function DraftsSection({ projectId, clips }: { projectId: string; clips: Clip[] }) {
+  const [drafts, setDrafts] = useState<Draft[]>([])
+  const [topics, setTopics] = useState<Topic[]>([])
+  const [selectedDraftId, setSelectedDraftId] = useState<string | null>(null)
+  const [targetDuration, setTargetDuration] = useState(30)
+  const [candidateCount, setCandidateCount] = useState(3)
+  const [topicId, setTopicId] = useState('')
+  const [generating, setGenerating] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [notice, setNotice] = useState<string | null>(null)
+
+  const reloadDrafts = useCallback(async () => {
+    try {
+      const list = await fetchDrafts(projectId)
+      setDrafts(list)
+      setSelectedDraftId((prev) =>
+        prev && list.some((draft) => draft.id === prev) ? prev : (list[0]?.id ?? null),
+      )
+    } catch (err) {
+      setError(describeError(err))
+    }
+  }, [projectId])
+
+  useEffect(() => {
+    reloadDrafts()
+    fetchProjectTopics(projectId)
+      .then((list) => setTopics(list.filter((topic) => topic.adopted_at)))
+      .catch(() => setTopics([]))
+  }, [projectId, reloadDrafts])
+
+  const waitForJob = async (jobId: string) => {
+    for (let attempt = 0; attempt < 120; attempt += 1) {
+      const jobs = await fetchProjectJobs(projectId, 'generate_drafts')
+      const job = jobs.find((item) => item.id === jobId)
+      if (job && (job.status === 'succeeded' || job.status === 'failed')) {
+        return job
+      }
+      await new Promise((resolve) => window.setTimeout(resolve, 1500))
+    }
+    throw new Error('草稿生成超时，请稍后在任务列表查看状态')
+  }
+
+  const handleGenerate = async () => {
+    setGenerating(true)
+    setError(null)
+    setNotice(null)
+    try {
+      const started = await generateDrafts(projectId, {
+        target_duration_seconds: targetDuration,
+        candidate_count: candidateCount,
+        topic_id: topicId || null,
+      })
+      const job = await waitForJob(started.job_id)
+      if (job.status === 'failed') {
+        setError(job.error_message ?? '草稿生成失败')
+      } else {
+        await reloadDrafts()
+        const warning = job.result?.warning
+        setNotice(
+          typeof warning === 'string' && warning
+            ? `已生成候选草稿。${warning}`
+            : '已生成候选草稿。',
+        )
+      }
+    } catch (err) {
+      setError(describeError(err))
+    } finally {
+      setGenerating(false)
+    }
+  }
+
+  const clipName = (clipId: string) =>
+    clips.find((clip) => clip.id === clipId)?.original_filename ?? clipId.slice(0, 8)
+  const selectedDraft = drafts.find((draft) => draft.id === selectedDraftId) ?? null
+
+  return (
+    <>
+      <h3 className="section-title">剪辑草稿（编导 agent）</h3>
+      {error && <div className="error-banner">{error}</div>}
+      {notice && <div className="notice-banner">{notice}</div>}
+
+      <div className="card routing-card">
+        <div className="form-field">
+          <label className="field-label" htmlFor="target-duration">
+            目标时长
+          </label>
+          <select
+            id="target-duration"
+            className="input select compact"
+            value={targetDuration}
+            onChange={(event) => setTargetDuration(Number(event.target.value))}
+          >
+            <option value={15}>15 秒</option>
+            <option value={30}>30 秒</option>
+            <option value={60}>60 秒</option>
+          </select>
+        </div>
+        <div className="form-field">
+          <label className="field-label" htmlFor="candidate-count">
+            候选数
+          </label>
+          <input
+            id="candidate-count"
+            type="number"
+            min={1}
+            max={10}
+            className="input select compact"
+            value={candidateCount}
+            onChange={(event) =>
+              setCandidateCount(Math.max(1, Math.min(10, Number(event.target.value) || 1)))
+            }
+          />
+        </div>
+        <div className="form-field">
+          <label className="field-label" htmlFor="draft-topic">
+            选题（可选，来自已采用选题）
+          </label>
+          <select
+            id="draft-topic"
+            className="input select"
+            value={topicId}
+            onChange={(event) => setTopicId(event.target.value)}
+          >
+            <option value="">不选择题（按高光自动编排）</option>
+            {topics.map((topic) => (
+              <option key={topic.id} value={topic.id}>
+                {topic.title}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="row-actions">
+          <button
+            type="button"
+            className="button primary"
+            onClick={handleGenerate}
+            disabled={generating}
+          >
+            {generating ? '生成中…' : drafts.length > 0 ? '重新生成候选' : '生成候选草稿'}
+          </button>
+        </div>
+      </div>
+
+      {drafts.length === 0 ? (
+        <div className="empty-state">
+          <div className="empty-title">还没有剪辑草稿</div>
+          <div className="empty-desc">
+            素材完成视频分析后，选择目标时长与候选数生成候选草稿；可在下方切换对比。
+          </div>
+        </div>
+      ) : (
+        <>
+          <div className="draft-tabs">
+            {drafts.map((draft) => (
+              <button
+                key={draft.id}
+                type="button"
+                className={draft.id === selectedDraftId ? 'draft-tab active' : 'draft-tab'}
+                onClick={() => setSelectedDraftId(draft.id)}
+              >
+                <div className="draft-tab-title">{draft.title ?? '候选'}</div>
+                <div className="draft-tab-meta">
+                  {draft.total_duration_seconds.toFixed(1)} 秒 · {draft.content_category ?? '未分类'}
+                </div>
+              </button>
+            ))}
+          </div>
+
+          {selectedDraft && (
+            <div className="card draft-detail">
+              <div className="clip-meta">
+                <span className="badge">
+                  目标 {selectedDraft.target_duration_seconds} 秒 · 实际{' '}
+                  {selectedDraft.total_duration_seconds.toFixed(1)} 秒
+                </span>
+                <span className="badge">
+                  分类：{selectedDraft.content_category ?? '未分类'}（
+                  {CATEGORY_SOURCE_LABELS[selectedDraft.category_source ?? ''] ??
+                    selectedDraft.category_source ??
+                    '—'}
+                  ）
+                </span>
+                {selectedDraft.includes_disclaimer && <span className="badge">含科普提示语</span>}
+              </div>
+
+              <div className="analysis-section">
+                <div className="analysis-title">
+                  选段顺序（{selectedDraft.segments.length} 段）
+                </div>
+                {selectedDraft.segments.map((segment) => (
+                  <div className="highlight-item" key={segment.id}>
+                    <span className="score-pill">#{segment.order_index + 1}</span>
+                    <span>{clipName(segment.clip_id)}</span>
+                    <span className="muted small-text">
+                      {segment.source_start_seconds.toFixed(1)}s –{' '}
+                      {segment.source_end_seconds.toFixed(1)}s（
+                      {(segment.source_end_seconds - segment.source_start_seconds).toFixed(1)} 秒）
+                    </span>
+                  </div>
+                ))}
+              </div>
+
+              <div className="analysis-section">
+                <div className="analysis-title">
+                  字幕时间轴（{selectedDraft.subtitles.length} 行）
+                </div>
+                <ul className="transcript-list">
+                  {selectedDraft.subtitles.map((subtitle) => (
+                    <li key={subtitle.id}>
+                      <span className="time-tag">
+                        {subtitle.start_seconds.toFixed(1)}s–{subtitle.end_seconds.toFixed(1)}s
+                      </span>
+                      {subtitle.text}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            </div>
+          )}
+        </>
+      )}
+    </>
   )
 }
 

@@ -34,7 +34,7 @@ class Worker:
         detector: FaceDetector | None = None,
         asr_adapter=None,
         llm_factory=None,
-        kinds: tuple[str, ...] = ("transcode", "mask", "analyze"),
+        kinds: tuple[str, ...] = ("transcode", "mask", "analyze", "generate_drafts"),
     ) -> None:
         self._detector = detector
         self.asr_adapter = asr_adapter
@@ -271,10 +271,51 @@ def _handle_analyze(job: dict, worker: Worker) -> None:
         )
 
 
+def _handle_generate_drafts(job: dict, worker: Worker) -> None:
+    """编导 agent：一次 generate_drafts job 跑 load_context → script → arrange → save。"""
+    from app.agents.director.graph import run_director_agent
+
+    job_id = str(job["id"])
+    payload = job.get("payload") or {}
+    project_id = payload.get("project_id")
+    try:
+        state = run_director_agent(
+            project_id,
+            target_duration_seconds=int(payload.get("target_duration_seconds", 30)),
+            candidate_count=int(payload.get("candidate_count", 3)),
+            topic_id=payload.get("topic_id"),
+            llm_factory=worker.llm_factory,
+        )
+        drafts = state.get("drafts", [])
+        tasks.finish_job(
+            job_id,
+            "succeeded",
+            result={
+                "draft_ids": [str(draft["id"]) for draft in drafts],
+                "draft_count": len(drafts),
+                "warning": state.get("warning"),
+                "script_id": state.get("script_id"),
+                "degraded": bool(state.get("degraded")),
+            },
+        )
+        logger.info(
+            "generate_drafts job succeeded",
+            extra={"job_id": job_id, "project_id": str(project_id), "draft_count": len(drafts)},
+        )
+    except Exception as exc:
+        message = str(exc) or type(exc).__name__
+        tasks.finish_job(job_id, "failed", error_message=message)
+        logger.exception(
+            "generate_drafts job failed",
+            extra={"job_id": job_id, "project_id": str(project_id)},
+        )
+
+
 _HANDLERS = {
     "transcode": _handle_transcode,
     "mask": _handle_mask,
     "analyze": _handle_analyze,
+    "generate_drafts": _handle_generate_drafts,
 }
 
 
@@ -290,7 +331,9 @@ def run_pending_jobs_once(
         detector=detector,
         asr_adapter=asr_adapter,
         llm_factory=llm_factory,
-        kinds=tuple(kinds) if kinds is not None else ("transcode", "mask", "analyze"),
+        kinds=tuple(kinds)
+        if kinds is not None
+        else ("transcode", "mask", "analyze", "generate_drafts"),
     )
     return worker.run_once()
 

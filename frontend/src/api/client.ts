@@ -286,6 +286,88 @@ export function updateClipCategory(clipId: string, category: ContentCategory): P
   })
 }
 
+// ── 编导 / 草稿 / 脚本（ticket 07，选题列表来自 ticket 13） ──
+
+export interface Topic {
+  id: string
+  project_id: string
+  title: string
+  angle: string | null
+  hook: string | null
+  suggested_category: ContentCategory | null
+  material_hint: string | null
+  reason: string | null
+  adopted_at: string | null
+  created_at: string
+}
+
+export interface DraftSegment {
+  id: number
+  clip_id: string
+  order_index: number
+  source_start_seconds: number
+  source_end_seconds: number
+}
+
+export interface DraftSubtitle {
+  id: number
+  order_index: number
+  start_seconds: number
+  end_seconds: number
+  text: string
+}
+
+export interface Draft {
+  id: string
+  project_id: string
+  title: string | null
+  target_duration_seconds: number
+  content_category: ContentCategory | null
+  category_source: 'llm' | 'fallback' | 'manual' | null
+  includes_disclaimer: boolean
+  created_at: string
+  updated_at: string
+  total_duration_seconds: number
+  segments: DraftSegment[]
+  subtitles: DraftSubtitle[]
+}
+
+export interface JobRecord {
+  id: string
+  project_id: string | null
+  kind: string
+  status: 'pending' | 'running' | 'succeeded' | 'failed'
+  progress: number
+  error_message: string | null
+  result: Record<string, unknown> | null
+  created_at: string
+  started_at: string | null
+  finished_at: string | null
+}
+
+export function fetchProjectTopics(projectId: string): Promise<Topic[]> {
+  return apiFetch<Topic[]>(`/api/v1/projects/${projectId}/topics`)
+}
+
+export function generateDrafts(
+  projectId: string,
+  payload: { target_duration_seconds: number; candidate_count: number; topic_id?: string | null },
+): Promise<{ job_id: string; status: string }> {
+  return apiFetch<{ job_id: string; status: string }>(
+    `/api/v1/projects/${projectId}/drafts/generate`,
+    { method: 'POST', body: JSON.stringify(payload) },
+  )
+}
+
+export function fetchDrafts(projectId: string): Promise<Draft[]> {
+  return apiFetch<Draft[]>(`/api/v1/projects/${projectId}/drafts`)
+}
+
+export function fetchProjectJobs(projectId: string, kind?: string): Promise<JobRecord[]> {
+  const query = kind ? `?kind=${encodeURIComponent(kind)}` : ''
+  return apiFetch<JobRecord[]>(`/api/v1/projects/${projectId}/jobs${query}`)
+}
+
 // ── 大模型工厂与模型控制台（ticket 05） ──
 
 export interface LlmProvider {

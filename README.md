@@ -92,4 +92,5 @@ pnpm build
 - [x] ticket 05：大模型工厂与模型控制台（OpenAI 兼容适配器；传输层指数退避重试 ≤2 + 校验修复 1 次 + 备份 1 次 + 固定兜底；`llm_call_logs` 每次尝试一行；主备路由持久化热切换；`/llm/providers` `/llm/routing` `/llm/test`；前端模型控制台查看主备 / 切换 / 测试生成与降级链路）
 - [x] ticket 12：Agent 公共约定与 agent 业务表（AgentType、能力命名空间、迁移 003：topics / scripts / distribution_posts）
 - [x] ticket 06：视频分析 agent（8 节点 LangGraph 链、自动排队 analyze 任务、高光 / 分类兜底、内容分类手动修改、分析结果 API 与前端展示）
-- [ ] 编导 agent、剪辑草稿、合规审查、导出、点子王、宣发（见 `research/v1-editing/issues/`）
+- [x] ticket 07：编导 agent（load_context→script→arrange→save；字幕校对 / 口播脚本生成与复用；确定性编排生成 3 候选草稿、±1 秒、字幕裁剪对齐；草稿 / 脚本 API 与前端草稿列表）
+- [ ] 草稿编辑器、合规审查、导出、点子王、宣发（见 `research/v1-editing/issues/`）
