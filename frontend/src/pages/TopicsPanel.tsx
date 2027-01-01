@@ -138,7 +138,10 @@ export function TopicsPanel({
 
   return (
     <>
-      <h3 className="section-title">选题（点子王 agent）</h3>
+      <div className="section-head">
+        <h3>让点子王生成选题</h3>
+        <span className="muted small-text">同步生成 · 不联网 · 不接知识库</span>
+      </div>
       {error && <div className="error-banner">{error}</div>}
       {notice && <div className="notice-banner">{notice}</div>}
 

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 
 import {
@@ -18,6 +18,7 @@ export function ProjectsPage() {
   const [creating, setCreating] = useState(false)
   const [editingId, setEditingId] = useState<string | null>(null)
   const [editingName, setEditingName] = useState('')
+  const [keyword, setKeyword] = useState('')
 
   const reload = useCallback(() => {
     setLoading(true)
@@ -33,6 +34,12 @@ export function ProjectsPage() {
   useEffect(() => {
     reload()
   }, [reload])
+
+  const filtered = useMemo(() => {
+    const q = keyword.trim().toLowerCase()
+    if (!q) return projects
+    return projects.filter((project) => project.name.toLowerCase().includes(q))
+  }, [projects, keyword])
 
   const handleCreate = async () => {
     const name = newName.trim()
@@ -65,7 +72,7 @@ export function ProjectsPage() {
   }
 
   const handleDelete = async (project: Project) => {
-    if (!window.confirm(`确定删除项目「${project.name}」？其素材、草稿和导出文件会一并删除。`)) {
+    if (!window.confirm(`删除项目「${project.name}」？其素材、草稿、成片与宣发记录会一并删除。`)) {
       return
     }
     try {
@@ -82,14 +89,14 @@ export function ProjectsPage() {
       <header className="page-header">
         <div>
           <h2>项目</h2>
-          <p className="muted">一个项目包含一组原始素材、剪辑草稿与成片。</p>
+          <p className="muted">一个项目是一次成片制作的工作单元，包含素材、草稿、成片与宣发记录。</p>
         </div>
       </header>
 
-      <div className="toolbar">
+      <div className="card create-bar">
         <input
           className="input"
-          placeholder="新项目名称，例如：秋季艾灸体验"
+          placeholder="输入新项目名称，例如：秋季艾灸体验"
           value={newName}
           maxLength={100}
           onChange={(event) => setNewName(event.target.value)}
@@ -107,21 +114,44 @@ export function ProjectsPage() {
         </button>
       </div>
 
-      {error && <div className="error-banner">{error}</div>}
+      {error && <div className="banner error">{error}</div>}
+
+      <div className="list-toolbar">
+        <div className="list-toolbar-title">
+          全部项目 <span className="count-pill">{projects.length}</span>
+        </div>
+        {projects.length > 0 && (
+          <input
+            className="input search-input"
+            placeholder="筛选项目名称…"
+            value={keyword}
+            onChange={(event) => setKeyword(event.target.value)}
+          />
+        )}
+      </div>
 
       {loading ? (
-        <div className="empty-state">
+        <div className="card empty-state">
           <div className="empty-desc">加载中…</div>
         </div>
       ) : projects.length === 0 ? (
-        <div className="empty-state">
-          <div className="empty-title">暂无项目</div>
-          <div className="empty-desc">先新建一个项目，再上传门店实拍的原始素材。</div>
+        <div className="card empty-state">
+          <div className="empty-icon">▤</div>
+          <div className="empty-title">还没有项目</div>
+          <div className="empty-desc">
+            在上方输入项目名称并点击「新建项目」，然后上传门店实拍的原始素材开始制作。
+          </div>
+        </div>
+      ) : filtered.length === 0 ? (
+        <div className="card empty-state">
+          <div className="empty-title">没有匹配的项目</div>
+          <div className="empty-desc">换个关键词再试试。</div>
         </div>
       ) : (
         <div className="project-list">
-          {projects.map((project) => (
+          {filtered.map((project) => (
             <div className="project-row" key={project.id}>
+              <div className="project-avatar">{project.name.slice(0, 1).toUpperCase()}</div>
               {editingId === project.id ? (
                 <div className="project-row-main">
                   <input
@@ -143,6 +173,9 @@ export function ProjectsPage() {
                   </Link>
                   <div className="project-meta">
                     创建于 {new Date(project.created_at).toLocaleString('zh-CN')}
+                    {project.content_category && (
+                      <span className="badge">{project.content_category}</span>
+                    )}
                   </div>
                 </div>
               )}
@@ -167,7 +200,7 @@ export function ProjectsPage() {
                   </>
                 ) : (
                   <>
-                    <Link className="button small" to={`/projects/${project.id}`}>
+                    <Link className="button small primary" to={`/projects/${project.id}`}>
                       打开
                     </Link>
                     <button

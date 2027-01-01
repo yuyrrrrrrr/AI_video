@@ -8,24 +8,15 @@ import {
   type HealthResponse,
   type ReadyResponse,
 } from './api/client'
+import { DashboardPage } from './pages/DashboardPage'
 import { LlmConsolePage } from './pages/LlmConsolePage'
 import { ProjectDetailPage } from './pages/ProjectDetailPage'
 import { ProjectsPage } from './pages/ProjectsPage'
 
-const TABS = [
-  { to: '/', label: '概览', end: true },
-  { to: '/projects', label: '项目', end: false },
-  { to: '/llm-console', label: '模型控制台', end: false },
-]
-
-const PIPELINE = [
-  { step: '02', name: '上传原始素材', desc: 'mp4 / mov · 15 秒–3 分钟 · 单项目 ≤ 20 条' },
-  { step: '03', name: '肖像打码', desc: '逐条标注，默认打码；本地人脸检测生成打码版' },
-  { step: '04 / 06', name: '视频分析', desc: '中文转写字幕 · 镜头切分 · 静音检测 · 高光与分类' },
-  { step: '07', name: '剪辑草稿', desc: '15 / 30 / 60 秒，默认 3 条候选' },
-  { step: '08', name: '人工微调', desc: '选段排序裁剪 · 字幕编辑 · 9:16 预览' },
-  { step: '09', name: '合规审查', desc: '违禁词标红定位 · 科普提示语自动叠加' },
-  { step: '10 / 11', name: '成片导出', desc: '1080×1920 H.264 · 单条下载 / 批量 zip' },
+const NAV_ITEMS = [
+  { to: '/', label: '工作台', end: true, icon: '◈' },
+  { to: '/projects', label: '项目', end: false, icon: '▤' },
+  { to: '/llm-console', label: '模型控制台', end: false, icon: '⚙' },
 ]
 
 export default function App() {
@@ -33,10 +24,8 @@ export default function App() {
   const [healthError, setHealthError] = useState<string | null>(null)
   const [ready, setReady] = useState<ReadyResponse | null>(null)
   const [readyError, setReadyError] = useState<string | null>(null)
-  const [checking, setChecking] = useState(false)
 
   const checkStatus = useCallback(() => {
-    setChecking(true)
     fetchHealth()
       .then((data) => {
         setHealth(data)
@@ -55,38 +44,59 @@ export default function App() {
         setReady(null)
         setReadyError(describeError(error))
       })
-      .finally(() => setChecking(false))
   }, [])
 
   useEffect(() => {
     checkStatus()
+    const timer = window.setInterval(checkStatus, 15000)
+    return () => window.clearInterval(timer)
   }, [checkStatus])
 
+  const dbOk = ready?.status === 'ok'
+
   return (
-    <div className="app">
+    <div className="app-shell">
       <aside className="sidebar">
-        <div>
-          <h1 className="brand">AI-Videos</h1>
-          <p className="brand-sub">v1 剪辑辅助 · 框架 MVP</p>
+        <div className="brand-block">
+          <div className="brand-mark">AV</div>
+          <div>
+            <div className="brand-name">AI-Videos</div>
+            <div className="brand-sub">门店视频宣发工作台</div>
+          </div>
         </div>
+
+        <div className="nav-section-label">工作区</div>
         <nav className="nav">
-          {TABS.map((item) => (
+          {NAV_ITEMS.map((item) => (
             <NavLink
               key={item.to}
               to={item.to}
               end={item.end}
               className={({ isActive }) => (isActive ? 'nav-item active' : 'nav-item')}
             >
+              <span className="nav-icon">{item.icon}</span>
               {item.label}
             </NavLink>
           ))}
         </nav>
-        <div className="health">
-          <span className={health ? 'dot ok' : 'dot bad'} />
-          {health ? (
-            <span>后端已连接 · {health.environment}</span>
-          ) : (
-            <span>{checking ? '连接后端中…' : healthError ?? '后端未连接'}</span>
+
+        <div className="sidebar-status">
+          <div className="sidebar-status-row">
+            <span className={health ? 'status-dot ok' : 'status-dot bad'} />
+            <span>后端服务</span>
+            <span className="sidebar-status-value">{health ? '在线' : '离线'}</span>
+          </div>
+          <div className="sidebar-status-row">
+            <span className={dbOk ? 'status-dot ok' : 'status-dot bad'} />
+            <span>数据库</span>
+            <span className="sidebar-status-value">{dbOk ? '就绪' : '未就绪'}</span>
+          </div>
+          {(!health || !dbOk) && (
+            <div className="sidebar-status-hint">
+              {!health
+                ? healthError ?? '请启动后端 127.0.0.1:7777'
+                : readyError ?? '请检查 PostgreSQL（5444）与迁移'}
+            </div>
           )}
         </div>
       </aside>
@@ -96,12 +106,11 @@ export default function App() {
           <Route
             path="/"
             element={
-              <Overview
+              <DashboardPage
                 health={health}
                 healthError={healthError}
                 ready={ready}
                 readyError={readyError}
-                checking={checking}
                 onRefresh={checkStatus}
               />
             }
@@ -112,9 +121,9 @@ export default function App() {
           <Route
             path="*"
             element={
-              <section>
-                <h2>页面不存在</h2>
-                <p className="muted">请从左侧导航进入。</p>
+              <section className="empty-state card">
+                <div className="empty-title">页面不存在</div>
+                <div className="empty-desc">请从左侧导航进入。</div>
               </section>
             }
           />
@@ -123,116 +132,3 @@ export default function App() {
     </div>
   )
 }
-
-interface OverviewProps {
-  health: HealthResponse | null
-  healthError: string | null
-  ready: ReadyResponse | null
-  readyError: string | null
-  checking: boolean
-  onRefresh: () => void
-}
-
-function Overview({
-  health,
-  healthError,
-  ready,
-  readyError,
-  checking,
-  onRefresh,
-}: OverviewProps) {
-  const dbOk = ready?.status === 'ok'
-  return (
-    <section>
-      <header className="page-header">
-        <div>
-          <h2>框架概览</h2>
-          <p className="muted">
-            前后端联调已打通：前端通过 Vite 代理访问后端 liveness / readiness 探针。
-          </p>
-        </div>
-        <button type="button" className="button" onClick={onRefresh} disabled={checking}>
-          {checking ? '检测中…' : '刷新状态'}
-        </button>
-      </header>
-
-      <div className="card-grid">
-        <div className="card">
-          <div className="card-label">后端进程（liveness）</div>
-          {health ? (
-            <>
-              <div className="card-value success">正常</div>
-              <div className="card-meta">
-                {health.app} · {health.environment} · /api/v1/health
-              </div>
-            </>
-          ) : (
-            <>
-              <div className="card-value danger">未连接</div>
-              <div className="card-meta">
-                {healthError ?? '请确认后端已在 127.0.0.1:7777 启动'}
-              </div>
-            </>
-          )}
-        </div>
-        <div className="card">
-          <div className="card-label">数据库就绪（readiness）</div>
-          {dbOk ? (
-            <>
-              <div className="card-value success">已就绪</div>
-              <div className="card-meta">
-                迁移版本：{ready?.latest_migration ?? '—'}（共 {ready?.migrations.length ?? 0} 个）
-              </div>
-            </>
-          ) : (
-            <>
-              <div className="card-value danger">未就绪</div>
-              <div className="card-meta">
-                {ready
-                  ? `detail: ${ready.detail ?? 'not_ready'}`
-                  : readyError ?? '请确认 PostgreSQL 已启动并已执行迁移'}
-              </div>
-            </>
-          )}
-        </div>
-        <div className="card">
-          <div className="card-label">模型路由</div>
-          <div className="card-value">通义千问 → 豆包</div>
-          <div className="card-meta">
-            默认主力 qwen3-vl-plus · 备选 doubao-seed-2-2-turbo-261215；可在「模型控制台」查看与动态切换
-          </div>
-        </div>
-      </div>
-      <div className="card-grid" style={{ marginTop: 16 }}>
-        <div className="card">
-          <div className="card-label">运行方式</div>
-          <div className="card-value">本地前后端 + Docker Postgres</div>
-          <div className="card-meta">
-            后端 uvicorn :7777 · 前端 Vite :5173 · 数据库仅由 Compose 提供（127.0.0.1:5444）
-          </div>
-        </div>
-      </div>
-
-      <h3 className="section-title">v1 处理链路（规划）</h3>
-      <ol className="pipeline">
-        {PIPELINE.map((item) => (
-          <li key={item.name} className="pipeline-item">
-            <span className="pipeline-step">{item.step}</span>
-            <div>
-              <div className="pipeline-name">
-                {item.name}
-                <span className="badge">待实现</span>
-              </div>
-              <div className="pipeline-desc">{item.desc}</div>
-            </div>
-          </li>
-        ))}
-      </ol>
-
-      <p className="footnote">
-        功能按 <code>research/v1-editing/issues/</code> 的阻塞顺序推进；v1 全部 ticket（01–14）已完成。
-      </p>
-    </section>
-  )
-}
-
