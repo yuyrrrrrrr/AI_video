@@ -32,9 +32,13 @@ class Worker:
         self,
         *,
         detector: FaceDetector | None = None,
-        kinds: tuple[str, ...] = ("transcode", "mask"),
+        asr_adapter=None,
+        llm_factory=None,
+        kinds: tuple[str, ...] = ("transcode", "mask", "analyze"),
     ) -> None:
         self._detector = detector
+        self.asr_adapter = asr_adapter
+        self.llm_factory = llm_factory
         self.kinds = list(kinds)
         self.lease_seconds = get_settings().job_lease_seconds
 
@@ -116,6 +120,12 @@ def _handle_transcode(job: dict, worker: Worker) -> None:
                 height=info.height,
                 rotation_degrees=info.rotation_degrees,
             )
+            tasks.enqueue_job(
+                kind="analyze",
+                payload={"clip_id": str(clip_id)},
+                project_id=str(record["project_id"]),
+                dedupe_key=f"analyze:{clip_id}",
+            )
         tasks.finish_job(job_id, "succeeded")
         logger.info(
             "transcode job succeeded",
@@ -176,6 +186,12 @@ def _handle_mask(job: dict, worker: Worker) -> None:
                 pass
 
         clip_service.mark_clip_masked(clip_id)
+        tasks.enqueue_job(
+            kind="analyze",
+            payload={"clip_id": str(clip_id)},
+            project_id=str(record["project_id"]),
+            dedupe_key=f"analyze:{clip_id}",
+        )
         tasks.finish_job(
             job_id,
             "succeeded",
@@ -206,15 +222,77 @@ def _handle_mask(job: dict, worker: Worker) -> None:
         )
 
 
+def _handle_analyze(job: dict, worker: Worker) -> None:
+    """视频分析 agent：一次 graph run 对应一条 ready 素材。"""
+    from app.agents.analysis.graph import run_analysis_agent
+
+    job_id = str(job["id"])
+    clip_id = (job.get("payload") or {}).get("clip_id")
+    record = clip_service.get_clip_record(clip_id) if clip_id else None
+    if record is None:
+        tasks.finish_job(job_id, "failed", error_message="素材不存在")
+        return
+
+    clip_service.mark_analysis_status(clip_id, "running")
+    try:
+        state = run_analysis_agent(
+            clip_id,
+            asr_adapter=worker.asr_adapter,
+            llm_factory=worker.llm_factory,
+        )
+        tasks.finish_job(
+            job_id,
+            "succeeded",
+            result={
+                "clip_id": str(clip_id),
+                "highlights": len(state.get("highlights", [])),
+                "highlight_source": state.get("highlight_source"),
+                "category": state.get("content_category"),
+                "category_source": state.get("content_category_source"),
+                "degraded": bool(state.get("degraded")),
+            },
+        )
+        logger.info(
+            "analyze job succeeded",
+            extra={
+                "job_id": job_id,
+                "clip_id": str(clip_id),
+                "highlight_source": state.get("highlight_source"),
+                "category_source": state.get("content_category_source"),
+            },
+        )
+    except Exception as exc:
+        message = str(exc) or type(exc).__name__
+        clip_service.mark_analysis_status(clip_id, "failed")
+        tasks.finish_job(job_id, "failed", error_message=message)
+        logger.exception(
+            "analyze job failed",
+            extra={"job_id": job_id, "clip_id": str(clip_id)},
+        )
+
+
 _HANDLERS = {
     "transcode": _handle_transcode,
     "mask": _handle_mask,
+    "analyze": _handle_analyze,
 }
 
 
-def run_pending_jobs_once(*, detector: FaceDetector | None = None) -> bool:
+def run_pending_jobs_once(
+    *,
+    detector: FaceDetector | None = None,
+    kinds: list[str] | tuple[str, ...] | None = None,
+    asr_adapter=None,
+    llm_factory=None,
+) -> bool:
     """领取并执行一个 pending 任务；没有任务时返回 False。"""
-    return Worker(detector=detector).run_once()
+    worker = Worker(
+        detector=detector,
+        asr_adapter=asr_adapter,
+        llm_factory=llm_factory,
+        kinds=tuple(kinds) if kinds is not None else ("transcode", "mask", "analyze"),
+    )
+    return worker.run_once()
 
 
 def main() -> None:

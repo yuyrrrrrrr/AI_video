@@ -62,5 +62,9 @@ class ClipUpdate(BaseModel):
     needs_masking: bool
 
 
+class CategoryUpdate(BaseModel):
+    content_category: str
+
+
 class ProjectDetail(ProjectOut):
     clips: list[ClipOut] = []

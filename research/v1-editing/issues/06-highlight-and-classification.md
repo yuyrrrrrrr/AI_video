@@ -4,11 +4,11 @@
 
 **Blocked by:** 04, 05, 12
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] `app/agents/analysis/` 五文件齐全且 graph 可编译；一次 `analyze` job 跑通 8 节点链并把字幕行、镜头、静音、高光、分类与来源写入业务表（未分析前分类与来源为 NULL），来源字段正确（llm / fallback / manual）
-- [ ] 需要打码的素材发送给模型的关键帧来自打码版素材；request_payload 只存关键帧引用 / 哈希与文本摘要，不存 base64 原图
-- [ ] 主力与备模型都失败时：高光回退到启发式评分且结果确定可复现，内容分类固定「知识科普」，界面显示降级标记
-- [ ] 手动修改内容分类后持久化，来源变为 manual，并用于后续提示语判断
-- [ ] ready 素材自动排队分析；可手动重新触发；失败可重试并可见（analysis_status 与 jobs(project_id, kind, status) 查询）
-- [ ] HTTP API 集成测试使用 fake 大模型 / fake ASR 适配器验证全链路；启发式评分与兜底逻辑的测试通过；前端可按素材查看转写文本、镜头、静音、高光与分类
+- [x] `app/agents/analysis/` 五文件齐全且 graph 可编译；一次 `analyze` job 跑通 8 节点链并把字幕行、镜头、静音、高光、分类与来源写入业务表（未分析前分类与来源为 NULL），来源字段正确（llm / fallback / manual）
+- [x] 需要打码的素材发送给模型的关键帧来自打码版素材；request_payload 只存关键帧引用 / 哈希与文本摘要，不存 base64 原图
+- [x] 主力与备模型都失败时：高光回退到启发式评分且结果确定可复现，内容分类固定「知识科普」，界面显示降级标记
+- [x] 手动修改内容分类后持久化，来源变为 manual，并用于后续提示语判断
+- [x] ready 素材自动排队分析；可手动重新触发；失败可重试并可见（analysis_status 与 jobs(project_id, kind, status) 查询）
+- [x] HTTP API 集成测试使用 fake 大模型 / fake ASR 适配器验证全链路；启发式评分与兜底逻辑的测试通过；前端可按素材查看转写文本、镜头、静音、高光与分类

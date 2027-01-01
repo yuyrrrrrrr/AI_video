@@ -141,6 +141,33 @@ def finish_job(
             )
 
 
+def list_jobs(
+    project_id, *, kind: str | None = None, status: str | None = None, limit: int = 100
+) -> list[dict]:
+    """按项目查询任务详情（可选 kind / status 过滤），供前端与测试查看任务状态。"""
+    clauses = ["project_id = %s"]
+    params: list[Any] = [str(project_id)]
+    if kind:
+        clauses.append("kind = %s")
+        params.append(kind)
+    if status:
+        clauses.append("status = %s")
+        params.append(status)
+    with open_connection() as conn, conn.cursor() as cur:
+        cur.execute(
+            "SELECT id, project_id, kind, status, priority, progress, attempts, payload, result, "
+            "error_message, created_at, started_at, finished_at, updated_at FROM jobs "
+            f"WHERE {' AND '.join(clauses)} ORDER BY created_at DESC, id DESC LIMIT %s",
+            (*params, limit),
+        )
+        rows = cur.fetchall()
+    for row in rows:
+        row["id"] = str(row["id"])
+        if row["project_id"] is not None:
+            row["project_id"] = str(row["project_id"])
+    return rows
+
+
 class JobHeartbeat:
     """任务执行期间按固定间隔续租（心跳线程），避免长任务被误判为过期。"""
 

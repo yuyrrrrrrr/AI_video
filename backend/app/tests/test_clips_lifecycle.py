@@ -9,7 +9,7 @@ from app.worker import run_pending_jobs_once
 
 def drain_jobs(detector=None) -> int:
     processed = 0
-    while run_pending_jobs_once(detector=detector):
+    while run_pending_jobs_once(detector=detector, kinds=["transcode", "mask"]):
         processed += 1
         assert processed < 100
     return processed

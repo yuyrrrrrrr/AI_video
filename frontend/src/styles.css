@@ -673,3 +673,95 @@ a.button {
 .error-text {
   color: #c53030;
 }
+
+/* ── 视频分析（ticket 06） ── */
+
+.analysis-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid #eef2f7;
+  border-radius: 10px;
+  background: #f8fafc;
+}
+
+.analysis-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.input.select.compact {
+  min-width: 140px;
+  padding: 4px 8px;
+  font-size: 13px;
+}
+
+.badge.degraded-badge {
+  background: #fdecec;
+  color: #c53030;
+  margin-left: 0;
+}
+
+.analysis-section {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.analysis-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: #52606d;
+}
+
+.highlight-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.score-pill {
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: #1f2933;
+  color: #ffffff;
+  font-size: 11px;
+}
+
+.transcript-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13px;
+}
+
+.time-tag {
+  display: inline-block;
+  margin-right: 8px;
+  padding: 0 6px;
+  border-radius: 4px;
+  background: #eef2f7;
+  color: #52606d;
+  font-size: 11px;
+  font-family: Consolas, 'Courier New', monospace;
+}
+
+.analysis-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  font-size: 12px;
+  color: #7b8794;
+}
+
+.small-text {
+  font-size: 12px;
+}

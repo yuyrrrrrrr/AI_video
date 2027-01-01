@@ -90,4 +90,6 @@ pnpm build
 - [x] ticket 03：肖像打码与后台任务（任务框架：SKIP LOCKED 领取 / lease + 心跳过期重领 / 进度 / 去重 / 优先级；YuNet ONNX 人脸检测 + 跨帧跟踪 + 框外扩 1.3 倍马赛克 + 覆盖率不足回退逐帧 / 失败；打码成功后删除未打码原件；独立 worker 支持并发 1–2）
 - [x] ticket 04：本地视频分析能力（ASR 端口 FunASR / faster-whisper 适配器 + 降噪抽音；字幕断句规则；PySceneDetect 镜头切分；自适应响度阈值静音检测；按镜头分布关键帧抽取 ≤12 帧 / ≤512px JPEG / sha256）
 - [x] ticket 05：大模型工厂与模型控制台（OpenAI 兼容适配器；传输层指数退避重试 ≤2 + 校验修复 1 次 + 备份 1 次 + 固定兜底；`llm_call_logs` 每次尝试一行；主备路由持久化热切换；`/llm/providers` `/llm/routing` `/llm/test`；前端模型控制台查看主备 / 切换 / 测试生成与降级链路）
-- [ ] 视频分析 agent、剪辑草稿、合规审查、导出（见 `research/v1-editing/issues/`）
+- [x] ticket 12：Agent 公共约定与 agent 业务表（AgentType、能力命名空间、迁移 003：topics / scripts / distribution_posts）
+- [x] ticket 06：视频分析 agent（8 节点 LangGraph 链、自动排队 analyze 任务、高光 / 分类兜底、内容分类手动修改、分析结果 API 与前端展示）
+- [ ] 编导 agent、剪辑草稿、合规审查、导出、点子王、宣发（见 `research/v1-editing/issues/`）

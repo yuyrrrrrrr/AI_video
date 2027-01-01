@@ -129,7 +129,7 @@ export interface Clip {
   width: number | null
   height: number | null
   rotation_degrees: number
-  analysis_status: string
+  analysis_status: AnalysisStatus
   content_category: string | null
   content_category_source: string | null
   created_at: string
@@ -210,6 +210,80 @@ export function deleteClip(clipId: string): Promise<void> {
 
 export function clipMediaUrl(clipId: string): string {
   return `/api/v1/clips/${clipId}/media`
+}
+
+// ── 视频分析（ticket 06） ──
+
+export const CONTENT_CATEGORIES = ['知识科普', '店面宣传', '日常活动展示', '顾客体验'] as const
+export type ContentCategory = (typeof CONTENT_CATEGORIES)[number]
+
+export type AnalysisStatus = 'idle' | 'pending' | 'running' | 'succeeded' | 'failed'
+
+export interface TranscriptLine {
+  line_index: number
+  start_seconds: number
+  end_seconds: number
+  text: string
+}
+
+export interface ShotInfo {
+  shot_index: number
+  start_seconds: number
+  end_seconds: number
+}
+
+export interface SilenceInfo {
+  start_seconds: number
+  end_seconds: number
+}
+
+export interface HighlightInfo {
+  start_seconds: number
+  end_seconds: number
+  score: number
+  reason: string | null
+  source: 'llm' | 'heuristic'
+}
+
+export interface ClipAnalysis {
+  clip_id: string
+  analysis_status: AnalysisStatus
+  content_category: ContentCategory | null
+  content_category_source: 'llm' | 'fallback' | 'manual' | null
+  degraded: boolean
+  transcript_lines: TranscriptLine[]
+  shots: ShotInfo[]
+  silences: SilenceInfo[]
+  highlights: HighlightInfo[]
+}
+
+export const ANALYSIS_STATUS_LABELS: Record<AnalysisStatus, string> = {
+  idle: '未分析',
+  pending: '排队中',
+  running: '分析中',
+  succeeded: '分析完成',
+  failed: '分析失败',
+}
+
+export const CATEGORY_SOURCE_LABELS: Record<string, string> = {
+  llm: '大模型',
+  fallback: '兜底',
+  manual: '手动',
+}
+
+export function fetchClipAnalysis(clipId: string): Promise<ClipAnalysis> {
+  return apiFetch<ClipAnalysis>(`/api/v1/clips/${clipId}/analysis`)
+}
+
+export function analyzeClip(clipId: string): Promise<Clip> {
+  return apiFetch<Clip>(`/api/v1/clips/${clipId}/analyze`, { method: 'POST' })
+}
+
+export function updateClipCategory(clipId: string, category: ContentCategory): Promise<Clip> {
+  return apiFetch<Clip>(`/api/v1/clips/${clipId}/category`, {
+    method: 'PATCH',
+    body: JSON.stringify({ content_category: category }),
+  })
 }
 
 // ── 大模型工厂与模型控制台（ticket 05） ──

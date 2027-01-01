@@ -5,6 +5,7 @@ from fastapi import APIRouter, Response
 from app.models.project import ProjectCreate, ProjectDetail, ProjectOut, ProjectRename
 from app.service import clips as clip_service
 from app.service import projects as project_service
+from app.service import tasks
 
 router = APIRouter(prefix="/projects", tags=["projects"])
 
@@ -23,6 +24,13 @@ def create_project(payload: ProjectCreate):
 def get_project(project_id: UUID):
     project = project_service.require_project(project_id)
     return {**project, "clips": clip_service.list_clips_for_project(project_id)}
+
+
+@router.get("/{project_id}/jobs")
+def list_project_jobs(project_id: UUID, kind: str | None = None, status: str | None = None):
+    """查询项目后台任务（transcode / mask / analyze / generate_drafts / export …）详情。"""
+    project_service.require_project(project_id)
+    return tasks.list_jobs(project_id, kind=kind, status=status)
 
 
 @router.patch("/{project_id}", response_model=ProjectOut)

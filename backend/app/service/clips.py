@@ -289,7 +289,7 @@ def delete_clip(clip_id) -> None:
                 "clip_referenced_by_draft", "该素材已被草稿引用，请先删除相关草稿", 409
             )
         cur.execute(
-            "DELETE FROM jobs WHERE kind = 'transcode' AND status IN ('pending', 'running') "
+            "DELETE FROM jobs WHERE status IN ('pending', 'running') "
             "AND payload->>'clip_id' = %s",
             (str(clip_id),),
         )
@@ -425,3 +425,124 @@ def mark_clip_failed(clip_id, reason: str) -> None:
             "WHERE id = %s",
             (reason[:1000], str(clip_id)),
         )
+
+
+CONTENT_CATEGORIES = ("知识科普", "店面宣传", "日常活动展示", "顾客体验")
+
+
+def mark_analysis_status(clip_id, status: str) -> None:
+    with open_connection() as conn, conn.cursor() as cur:
+        cur.execute(
+            "UPDATE source_clips SET analysis_status = %s, updated_at = now() WHERE id = %s",
+            (status, str(clip_id)),
+        )
+
+
+def request_analysis(clip_id) -> dict:
+    """手动重新触发分析 / 分析失败重试：仅 ready 且当前不在分析中的素材可触发。"""
+    from app.service import tasks
+
+    with open_connection() as conn, conn.cursor() as cur:
+        cur.execute(
+            f"SELECT {RECORD_COLUMNS} FROM source_clips WHERE id = %s FOR UPDATE",
+            (str(clip_id),),
+        )
+        record = cur.fetchone()
+        if record is None:
+            raise AppError("clip_not_found", "素材不存在", 404)
+        if record["status"] != "ready":
+            raise AppError("clip_not_ready", "素材尚未就绪，无法分析", 409)
+        if record["analysis_status"] in ("pending", "running"):
+            raise AppError("analysis_in_progress", "素材分析进行中，请稍后再试", 409)
+        cur.execute(
+            f"UPDATE source_clips SET analysis_status = 'pending', updated_at = now() "
+            f"WHERE id = %s RETURNING {CLIP_COLUMNS}",
+            (str(clip_id),),
+        )
+        clip = cur.fetchone()
+
+    tasks.enqueue_job(
+        kind="analyze",
+        payload={"clip_id": str(clip_id)},
+        project_id=str(record["project_id"]),
+        dedupe_key=f"analyze:{clip_id}",
+    )
+    return clip
+
+
+def update_clip_category(clip_id, category: str) -> dict:
+    """手动修改内容分类：来源变为 manual。"""
+    category = (category or "").strip()
+    if category not in CONTENT_CATEGORIES:
+        raise AppError(
+            "invalid_category",
+            "内容分类必须是：知识科普 / 店面宣传 / 日常活动展示 / 顾客体验",
+            400,
+        )
+    with open_connection() as conn, conn.cursor() as cur:
+        cur.execute(
+            f"UPDATE source_clips SET content_category = %s, content_category_source = 'manual', "
+            f"updated_at = now() WHERE id = %s RETURNING {CLIP_COLUMNS}",
+            (category, str(clip_id)),
+        )
+        row = cur.fetchone()
+    if row is None:
+        raise AppError("clip_not_found", "素材不存在", 404)
+    return row
+
+
+def get_clip_analysis(clip_id) -> dict:
+    """素材分析结果视图：转写字幕、镜头、静音、高光与内容分类（含降级标记）。"""
+    record = get_clip_record(clip_id)
+    if record is None:
+        raise AppError("clip_not_found", "素材不存在", 404)
+    with open_connection() as conn, conn.cursor() as cur:
+        cur.execute(
+            "SELECT line_index, start_seconds, end_seconds, text FROM transcript_lines "
+            "WHERE clip_id = %s ORDER BY line_index",
+            (str(clip_id),),
+        )
+        transcript_lines = cur.fetchall()
+        cur.execute(
+            "SELECT shot_index, start_seconds, end_seconds FROM clip_shots "
+            "WHERE clip_id = %s ORDER BY shot_index",
+            (str(clip_id),),
+        )
+        shots = cur.fetchall()
+        cur.execute(
+            "SELECT start_seconds, end_seconds FROM clip_silences "
+            "WHERE clip_id = %s ORDER BY start_seconds",
+            (str(clip_id),),
+        )
+        silences = cur.fetchall()
+        cur.execute(
+            "SELECT start_seconds, end_seconds, score, reason, source FROM clip_highlights "
+            "WHERE clip_id = %s ORDER BY score DESC, start_seconds",
+            (str(clip_id),),
+        )
+        highlights = cur.fetchall()
+
+    def _numbers(row: dict) -> dict:
+        for key in ("start_seconds", "end_seconds", "score"):
+            if key in row and row[key] is not None:
+                row[key] = float(row[key])
+        return row
+
+    transcript_lines = [_numbers(dict(row)) for row in transcript_lines]
+    shots = [_numbers(dict(row)) for row in shots]
+    silences = [_numbers(dict(row)) for row in silences]
+    highlights = [_numbers(dict(row)) for row in highlights]
+    degraded = record["content_category_source"] == "fallback" or any(
+        item["source"] == "heuristic" for item in highlights
+    )
+    return {
+        "clip_id": str(clip_id),
+        "analysis_status": record["analysis_status"],
+        "content_category": record["content_category"],
+        "content_category_source": record["content_category_source"],
+        "degraded": degraded,
+        "transcript_lines": transcript_lines,
+        "shots": shots,
+        "silences": silences,
+        "highlights": highlights,
+    }

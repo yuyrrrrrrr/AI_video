@@ -4,7 +4,7 @@ from fastapi import APIRouter, File, Form, Request, Response, UploadFile
 from fastapi.responses import StreamingResponse
 
 from app.core.exceptions import AppError
-from app.models.project import ClipOut, ClipUpdate
+from app.models.project import CategoryUpdate, ClipOut, ClipUpdate
 from app.service import clips as clip_service
 from app.service import storage
 
@@ -41,6 +41,24 @@ def delete_clip(clip_id: UUID) -> Response:
 @router.post("/clips/{clip_id}/retry", response_model=ClipOut)
 def retry_clip(clip_id: UUID):
     return clip_service.retry_clip(clip_id)
+
+
+@router.get("/clips/{clip_id}/analysis")
+def get_clip_analysis(clip_id: UUID):
+    """素材分析结果：转写字幕、镜头、静音、高光选段、内容分类与降级标记。"""
+    return clip_service.get_clip_analysis(clip_id)
+
+
+@router.post("/clips/{clip_id}/analyze", response_model=ClipOut)
+def analyze_clip(clip_id: UUID):
+    """手动重新触发视频分析（也用于分析失败重试）。"""
+    return clip_service.request_analysis(clip_id)
+
+
+@router.patch("/clips/{clip_id}/category", response_model=ClipOut)
+def update_clip_category(clip_id: UUID, payload: CategoryUpdate):
+    """手动修改素材内容分类（来源变为 manual）。"""
+    return clip_service.update_clip_category(clip_id, payload.content_category)
 
 
 def _parse_range(range_header: str, file_size: int) -> tuple[int, int]:

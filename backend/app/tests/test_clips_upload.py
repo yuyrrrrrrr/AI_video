@@ -12,7 +12,7 @@ from app.worker import run_pending_jobs_once
 def drain_jobs(detector=None) -> int:
     """模拟独立 worker 把当前 pending 任务跑完。"""
     processed = 0
-    while run_pending_jobs_once(detector=detector):
+    while run_pending_jobs_once(detector=detector, kinds=["transcode", "mask"]):
         processed += 1
         assert processed < 100
     return processed
@@ -78,7 +78,9 @@ def test_upload_creates_uploaded_clip_and_transcode_job_then_worker_makes_it_rea
     assert ready["failure_reason"] is None
     assert ready["duration_seconds"] == 20.0
     assert (ready["width"], ready["height"]) == (90, 160)
-    statuses = {j["kind"]: j["status"] for j in query_jobs()}
+    statuses = {
+        j["kind"]: j["status"] for j in query_jobs() if j["kind"] in ("transcode", "mask")
+    }
     assert statuses == {"transcode": "succeeded", "mask": "succeeded"}
 
     working = app_env / "projects" / project_id / "clips" / clip_id / "working.mp4"

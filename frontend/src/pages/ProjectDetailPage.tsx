@@ -2,15 +2,23 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 
 import {
+  ANALYSIS_STATUS_LABELS,
+  CATEGORY_SOURCE_LABELS,
   CLIP_STATUS_LABELS,
+  CONTENT_CATEGORIES,
+  analyzeClip,
   clipMediaUrl,
   deleteClip,
   describeError,
+  fetchClipAnalysis,
   fetchProject,
   retryClip,
+  updateClipCategory,
   updateClipMasking,
   uploadClips,
   type Clip,
+  type ClipAnalysis,
+  type ContentCategory,
   type ProjectDetail,
 } from '../api/client'
 
@@ -51,7 +59,13 @@ export function ProjectDetailPage() {
   }, [load])
 
   const hasPending = Boolean(
-    project?.clips.some((clip) => clip.status === 'uploaded' || clip.status === 'processing'),
+    project?.clips.some(
+      (clip) =>
+        clip.status === 'uploaded' ||
+        clip.status === 'processing' ||
+        clip.analysis_status === 'pending' ||
+        clip.analysis_status === 'running',
+    ),
   )
 
   useEffect(() => {
@@ -227,7 +241,7 @@ export function ProjectDetailPage() {
       <h3 className="section-title">素材列表（{project.clips.length} / 20）</h3>
       {hasPending && (
         <div className="notice-banner">
-          有素材正在等待/执行转码，页面会自动刷新。若长时间未变化，请确认后台已启动：
+          有素材正在等待 / 执行转码、打码或视频分析，页面会自动刷新。若长时间未变化，请确认后台已启动：
           <code>python -m app.worker</code>
         </div>
       )}
@@ -245,6 +259,7 @@ export function ProjectDetailPage() {
               onToggleMasking={handleToggleMasking}
               onDelete={handleDeleteClip}
               onRetry={handleRetry}
+              onChanged={() => load(true)}
             />
           ))}
         </div>
@@ -253,15 +268,72 @@ export function ProjectDetailPage() {
   )
 }
 
+const ANALYSIS_BADGE_CLASS: Record<string, string> = {
+  idle: '',
+  pending: 'status-processing',
+  running: 'status-processing',
+  succeeded: 'status-ready',
+  failed: 'status-failed',
+}
+
 interface ClipCardProps {
   clip: Clip
   onToggleMasking: (clip: Clip, needsMasking: boolean) => void
   onDelete: (clip: Clip) => void
   onRetry: (clip: Clip) => void
+  onChanged: () => void
 }
 
-function ClipCard({ clip, onToggleMasking, onDelete, onRetry }: ClipCardProps) {
+function ClipCard({ clip, onToggleMasking, onDelete, onRetry, onChanged }: ClipCardProps) {
   const canEditMasking = clip.status === 'uploaded'
+  const [analysis, setAnalysis] = useState<ClipAnalysis | null>(null)
+  const [analyzing, setAnalyzing] = useState(false)
+  const [categorySaving, setCategorySaving] = useState(false)
+
+  const loadAnalysis = useCallback(async () => {
+    if (clip.status !== 'ready' || clip.analysis_status === 'idle') {
+      setAnalysis(null)
+      return
+    }
+    try {
+      setAnalysis(await fetchClipAnalysis(clip.id))
+    } catch {
+      setAnalysis(null)
+    }
+  }, [clip.id, clip.status, clip.analysis_status])
+
+  useEffect(() => {
+    loadAnalysis()
+  }, [loadAnalysis, clip.updated_at])
+
+  const handleAnalyze = async () => {
+    setAnalyzing(true)
+    try {
+      await analyzeClip(clip.id)
+      onChanged()
+    } catch (err) {
+      window.alert(describeError(err))
+    } finally {
+      setAnalyzing(false)
+    }
+  }
+
+  const handleCategoryChange = async (category: ContentCategory) => {
+    setCategorySaving(true)
+    try {
+      await updateClipCategory(clip.id, category)
+      await loadAnalysis()
+      onChanged()
+    } catch (err) {
+      window.alert(describeError(err))
+    } finally {
+      setCategorySaving(false)
+    }
+  }
+
+  const analysisPending =
+    clip.analysis_status === 'pending' || clip.analysis_status === 'running'
+
   return (
     <div className="clip-card">
       <div className="clip-header">
@@ -280,12 +352,27 @@ function ClipCard({ clip, onToggleMasking, onDelete, onRetry }: ClipCardProps) {
                 {clip.rotation_degrees ? `（已按旋转 ${clip.rotation_degrees}° 归一化）` : ''}
               </span>
             )}
+            {clip.status === 'ready' && (
+              <span className={`status-badge ${ANALYSIS_BADGE_CLASS[clip.analysis_status] ?? ''}`}>
+                分析：{ANALYSIS_STATUS_LABELS[clip.analysis_status] ?? clip.analysis_status}
+              </span>
+            )}
           </div>
         </div>
         <div className="row-actions">
           {clip.status === 'failed' && (
             <button type="button" className="button small" onClick={() => onRetry(clip)}>
               重试
+            </button>
+          )}
+          {clip.status === 'ready' && (
+            <button
+              type="button"
+              className="button small"
+              onClick={handleAnalyze}
+              disabled={analyzing || analysisPending}
+            >
+              {analyzing ? '提交中…' : clip.analysis_status === 'failed' ? '重试分析' : '重新分析'}
             </button>
           )}
           <button
@@ -315,6 +402,88 @@ function ClipCard({ clip, onToggleMasking, onDelete, onRetry }: ClipCardProps) {
 
       {clip.status === 'ready' && (
         <video className="clip-preview" controls preload="metadata" src={clipMediaUrl(clip.id)} />
+      )}
+
+      {clip.status === 'ready' && analysis && (
+        <div className="analysis-panel">
+          <div className="analysis-row">
+            <label className="field-label" htmlFor={`category-${clip.id}`}>
+              内容分类
+            </label>
+            <select
+              id={`category-${clip.id}`}
+              className="input select compact"
+              value={analysis.content_category ?? '知识科普'}
+              disabled={categorySaving}
+              onChange={(event) =>
+                handleCategoryChange(event.target.value as ContentCategory)
+              }
+            >
+              {CONTENT_CATEGORIES.map((category) => (
+                <option key={category} value={category}>
+                  {category}
+                </option>
+              ))}
+            </select>
+            {analysis.content_category_source && (
+              <span className="badge">
+                来源：{CATEGORY_SOURCE_LABELS[analysis.content_category_source] ?? analysis.content_category_source}
+              </span>
+            )}
+            {analysis.degraded && <span className="badge degraded-badge">已降级</span>}
+          </div>
+
+          {analysis.analysis_status === 'failed' && (
+            <div className="error-banner small">分析失败，可点击「重试分析」重新运行。</div>
+          )}
+
+          <div className="analysis-section">
+            <div className="analysis-title">高光选段（{analysis.highlights.length}）</div>
+            {analysis.highlights.length === 0 ? (
+              <div className="muted small-text">暂无高光选段</div>
+            ) : (
+              analysis.highlights.map((item, index) => (
+                <div className="highlight-item" key={index}>
+                  <span className="score-pill">{item.score.toFixed(0)} 分</span>
+                  <span>
+                    {item.start_seconds.toFixed(1)}s – {item.end_seconds.toFixed(1)}s
+                  </span>
+                  <span className="badge">{item.source === 'llm' ? '大模型' : '启发式兜底'}</span>
+                  {item.reason && <span className="muted small-text">{item.reason}</span>}
+                </div>
+              ))
+            )}
+          </div>
+
+          <div className="analysis-section">
+            <div className="analysis-title">转写字幕（{analysis.transcript_lines.length} 行）</div>
+            {analysis.transcript_lines.length === 0 ? (
+              <div className="muted small-text">无口播转写</div>
+            ) : (
+              <ul className="transcript-list">
+                {analysis.transcript_lines.map((line) => (
+                  <li key={line.line_index}>
+                    <span className="time-tag">
+                      {line.start_seconds.toFixed(1)}s–{line.end_seconds.toFixed(1)}s
+                    </span>
+                    {line.text}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+
+          <div className="analysis-meta">
+            <span>镜头 {analysis.shots.length} 个</span>
+            <span>
+              静音 / 气口 {analysis.silences.length} 段
+              {analysis.silences.length > 0 &&
+                `（${analysis.silences
+                  .map((s) => `${s.start_seconds.toFixed(1)}–${s.end_seconds.toFixed(1)}s`)
+                  .join('、')}）`}
+            </span>
+          </div>
+        </div>
       )}
     </div>
   )

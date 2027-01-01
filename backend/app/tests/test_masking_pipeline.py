@@ -30,7 +30,7 @@ def clip_record(clip_id: str) -> dict:
 
 def drain(detector=None) -> int:
     processed = 0
-    while run_pending_jobs_once(detector=detector):
+    while run_pending_jobs_once(detector=detector, kinds=["transcode", "mask"]):
         processed += 1
         assert processed < 100
     return processed
@@ -228,7 +228,7 @@ def test_unmasked_clip_skips_mask_job_and_keeps_original(
 
     assert drain() == 1  # 没有 detector 也能跑完：不产生 mask 任务
     assert client.get(f"/api/v1/clips/{clip_id}").json()["status"] == "ready"
-    assert [j["kind"] for j in job_rows()] == ["transcode"]
+    assert [j["kind"] for j in job_rows() if j["kind"] in ("transcode", "mask")] == ["transcode"]
     archived = app_env / "projects" / project_id / "clips" / clip_id / "original.mp4"
     working = app_env / "projects" / project_id / "clips" / clip_id / "working.mp4"
     assert archived.exists(), "不需要打码的素材应保留原件归档"
