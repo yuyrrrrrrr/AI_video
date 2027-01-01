@@ -6,8 +6,13 @@ from app.config import Settings
 
 
 def normalize_dsn(database_url: str) -> str:
-    """把 SQLAlchemy 风格的 postgresql+psycopg:// 转成 libpq 可识别的 DSN。"""
-    return database_url.replace("postgresql+psycopg://", "postgresql://")
+    """把 SQLAlchemy 风格的 postgresql+psycopg:// 转成 libpq 可识别的 DSN。
+
+    Windows 上 localhost 常先解析到 ::1，而本地 Docker PostgreSQL 只绑定 127.0.0.1，
+    每次连接会白等约 2 秒才回退 IPv4；这里统一改写为 127.0.0.1。
+    """
+    dsn = database_url.replace("postgresql+psycopg://", "postgresql://")
+    return dsn.replace("@localhost:", "@127.0.0.1:").replace("@localhost/", "@127.0.0.1/")
 
 
 @dataclass(frozen=True)

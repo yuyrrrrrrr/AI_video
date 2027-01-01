@@ -8,6 +8,9 @@ import {
   type HealthResponse,
   type ReadyResponse,
 } from './api/client'
+import { LlmConsolePage } from './pages/LlmConsolePage'
+import { ProjectDetailPage } from './pages/ProjectDetailPage'
+import { ProjectsPage } from './pages/ProjectsPage'
 
 const TABS = [
   { to: '/', label: '概览', end: true },
@@ -103,8 +106,9 @@ export default function App() {
               />
             }
           />
-          <Route path="/projects" element={<ProjectsPlaceholder />} />
-          <Route path="/llm-console" element={<LlmConsolePlaceholder />} />
+          <Route path="/projects" element={<ProjectsPage />} />
+          <Route path="/projects/:projectId" element={<ProjectDetailPage />} />
+          <Route path="/llm-console" element={<LlmConsolePage />} />
           <Route
             path="*"
             element={
@@ -192,10 +196,10 @@ function Overview({
           )}
         </div>
         <div className="card">
-          <div className="card-label">默认模型路由（配置占位，待 ticket 05 接入）</div>
+          <div className="card-label">模型路由</div>
           <div className="card-value">通义千问 → 豆包</div>
           <div className="card-meta">
-            主力 qwen3-vl-plus · 备选 doubao-seed-2-2-turbo-261215
+            默认主力 qwen3-vl-plus · 备选 doubao-seed-2-2-turbo-261215；可在「模型控制台」查看与动态切换
           </div>
         </div>
       </div>
@@ -226,64 +230,9 @@ function Overview({
       </ol>
 
       <p className="footnote">
-        当前为 ticket 01 基础框架；功能按 <code>research/v1-editing/issues/</code> 的阻塞顺序推进。
+        功能按 <code>research/v1-editing/issues/</code> 的阻塞顺序推进；当前已完成 ticket 01–05。
       </p>
     </section>
   )
 }
 
-function ProjectsPlaceholder() {
-  return (
-    <section>
-      <header className="page-header">
-        <div>
-          <h2>项目</h2>
-          <p className="muted">一个项目包含一组原始素材、剪辑草稿与成片。</p>
-        </div>
-        <button type="button" className="button" disabled>
-          新建项目（ticket 02）
-        </button>
-      </header>
-      <div className="empty-state">
-        <div className="empty-title">暂无项目</div>
-        <div className="empty-desc">
-          ticket 02 将实现：项目列表 / 上传原始素材 / 打码标注 / 处理状态与预览。
-        </div>
-      </div>
-    </section>
-  )
-}
-
-function LlmConsolePlaceholder() {
-  return (
-    <section>
-      <header className="page-header">
-        <div>
-          <h2>模型控制台</h2>
-          <p className="muted">查看与动态切换主备模型、测试生成与降级链路（ticket 05）。</p>
-        </div>
-      </header>
-      <div className="card-grid two">
-        <div className="card">
-          <div className="card-label">主力模型（配置占位）</div>
-          <div className="card-value">通义千问 VL</div>
-          <div className="card-meta">qwen3-vl-plus · DashScope OpenAI 兼容接口</div>
-          <span className="badge">primary</span>
-        </div>
-        <div className="card">
-          <div className="card-label">备份模型（配置占位）</div>
-          <div className="card-value">豆包视觉大模型</div>
-          <div className="card-meta">doubao-seed-2-2-turbo-261215 · 火山方舟 /api/v3</div>
-          <span className="badge">backup</span>
-        </div>
-      </div>
-      <div className="empty-state">
-        <div className="empty-title">模型控制台待接入</div>
-        <div className="empty-desc">
-          ticket 05 将实现模型列表、路由切换、测试生成（含重试 / 备份 / 兜底链路）与调用记录；
-          届时概览页与模型控制台的模型信息改由 GET /api/v1/llm/routing 与 /providers 返回。
-        </div>
-      </div>
-    </section>
-  )
-}

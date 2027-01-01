@@ -1,6 +1,6 @@
 # AI-Videos
 
-面向非专业剪辑人员的视频宣发 Agent。v1 聚焦视频剪辑辅助：导入门店实拍的原始素材 → 人工标注是否肖像打码 → 自动打码与视频分析 → 生成剪辑草稿 → 人工微调 → 合规审查 → 导出 9:16 成片（支持批量 zip 导出）。
+面向非专业剪辑人员的视频宣发 Agent。v1 包含视频剪辑辅助（导入门店实拍的原始素材 → 人工标注是否肖像打码 → 自动打码与视频分析 → 生成剪辑草稿 → 人工微调 → 合规审查 → 导出 9:16 成片，支持批量 zip 导出）、点子王选题策划与半自动宣发物料生成。
 
 - 需求规格：[`research/v1-editing/spec.md`](research/v1-editing/spec.md)
 - 领域术语：[`GLOSSARY.md`](GLOSSARY.md)
@@ -23,6 +23,7 @@ backend/                FastAPI 后端
     api/                HTTP 接口
     core/               统一日志（JSON 结构化 + 密钥脱敏）、统一异常处理
       llmfactory/       大模型工厂（供应商适配器、主备路由、两层失败语义 + 三层兜底、调用记录）
+    agents/             后端四个 agent（analysis 视频分析 / director 编导 / ideation 点子王 / distribution 宣发），每个 agent 五文件：state / nodes / prompts / utils / graph
     service/            应用服务层（业务用例编排）
     db/                 数据库访问层（引擎、会话、迁移）
     models/             数据模型（ORM 实体与数据结构）
@@ -59,9 +60,11 @@ python -m venv .venv
 .venv/Scripts/python.exe -m pip install -e ".[dev]"   # Windows Git Bash
 .venv/Scripts/python.exe -m pytest
 .venv/Scripts/python.exe -m app.scripts.migrate        # 执行 sql/ 迁移（幂等）
+.venv/Scripts/python.exe -m app.worker                 # 另开终端：独立后台任务执行器（transcode / mask）
 .venv/Scripts/python.exe -m uvicorn app.main:app --reload --host 127.0.0.1 --port 7777
 ```
 
+- 需要本机可用的 `ffmpeg` / `ffprobe`（默认从 PATH 查找；可在 `.env` 用 `AI_VIDEOS_FFMPEG_PATH` / `AI_VIDEOS_FFPROBE_PATH` 指定绝对路径）
 - 存活探针 liveness：http://127.0.0.1:7777/api/v1/health
 - 就绪探针 readiness（检查 PostgreSQL + 迁移版本）：http://127.0.0.1:7777/api/v1/ready
 - 接口文档：http://127.0.0.1:7777/docs
@@ -76,11 +79,15 @@ pnpm typecheck
 pnpm build
 ```
 
-打开 http://127.0.0.1:5173 可看到框架 MVP：概览页显示后端进程（liveness）、数据库就绪（readiness）与 v1 处理链路；路由为 `/`、`/projects`、`/llm-console`（刷新保持当前页）；项目、模型控制台为占位页面。前端与后端均默认只绑定本机。
+打开 http://127.0.0.1:5173 可看到页面：概览页显示后端进程（liveness）、数据库就绪（readiness）与 v1 处理链路；`/projects` 项目列表与新建 / 重命名 / 删除，`/projects/:id` 项目详情（多文件上传、逐条打码标注、转码 / 打码状态、就绪素材预览、删除 / 失败重试）；`/llm-console` 模型控制台（主备模型查看、动态切换、测试生成与降级链路）。前端与后端均默认只绑定本机。
 
 > Windows 控制台如遇中文日志编码问题，可设置 `PYTHONUTF8=1` 后再启动（代码里也会尝试把 stdout 切到 UTF-8）。
 
 ## 当前进度
 
 - [x] ticket 01：项目骨架（FastAPI + pydantic-settings + 统一日志 / 异常 + 日志脱敏 + 迁移器 + React/TS 骨架 + 仅数据库的 Docker Compose）
-- [ ] 项目与素材管理、肖像打码、视频分析、大模型工厂、剪辑草稿、合规审查、导出（见 `research/v1-editing/issues/`）
+- [x] ticket 02：项目与原始素材管理（项目 CRUD；批量流式上传与格式 / 时长 / 数量 / 大小校验；rotation 归一化；导入临时目录与归档；transcode 任务与 `app.worker` 转码生成 H.264/AAC 工作副本；打码标注修改；失败重试；Range 预览；删除保护；前端项目列表与详情页）
+- [x] ticket 03：肖像打码与后台任务（任务框架：SKIP LOCKED 领取 / lease + 心跳过期重领 / 进度 / 去重 / 优先级；YuNet ONNX 人脸检测 + 跨帧跟踪 + 框外扩 1.3 倍马赛克 + 覆盖率不足回退逐帧 / 失败；打码成功后删除未打码原件；独立 worker 支持并发 1–2）
+- [x] ticket 04：本地视频分析能力（ASR 端口 FunASR / faster-whisper 适配器 + 降噪抽音；字幕断句规则；PySceneDetect 镜头切分；自适应响度阈值静音检测；按镜头分布关键帧抽取 ≤12 帧 / ≤512px JPEG / sha256）
+- [x] ticket 05：大模型工厂与模型控制台（OpenAI 兼容适配器；传输层指数退避重试 ≤2 + 校验修复 1 次 + 备份 1 次 + 固定兜底；`llm_call_logs` 每次尝试一行；主备路由持久化热切换；`/llm/providers` `/llm/routing` `/llm/test`；前端模型控制台查看主备 / 切换 / 测试生成与降级链路）
+- [ ] 视频分析 agent、剪辑草稿、合规审查、导出（见 `research/v1-editing/issues/`）

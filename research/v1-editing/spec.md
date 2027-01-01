@@ -6,11 +6,11 @@ Status: ready-for-agent
 
 线下中医养生类门店有大量手机实拍的视频素材：顾客使用产品/服务的体验、日常活动展示、店面与产品宣传。需要把它们剪成能在抖音、小红书、视频号发布的 9:16 竖屏短视频。
 
-实际使用者是非专业剪辑人员，单人操作：不会做时间线剪辑，处理不了噪声大的口播（去气口、对齐字幕）、9:16 裁切和导出规格；顾客出镜涉及肖像打码；中医健康内容涉及医疗广告违禁词与科普提示义务。多平台自动宣发、AI 视频生成、自动脚本、RAG 知识库是本项目 v2 的内容，v1 不涉及。
+实际使用者是非专业剪辑人员，单人操作：不会做时间线剪辑，处理不了噪声大的口播（去气口、对齐字幕）、9:16 裁切和导出规格；顾客出镜涉及肖像打码；中医健康内容涉及医疗广告违禁词与科普提示义务。v1 同时提供按职责划分的四个后端 agent：**视频分析 agent**（本地分析 + 高光评分 + 内容分类）、**编导 agent**（口播脚本与字幕文案整理 + 剪辑编排）、**点子王 agent**（选题策划）、**宣发 agent**（为抖音 / 小红书 / 视频号生成发布物料并管理发布记录，半自动：人工发布后回填状态）。真实平台自动发布、AI 视频生成 API、RAG 知识库是本项目 v2 的内容，v1 不涉及。
 
 ## Solution
 
-一个单机自部署的 Web 应用（前后端分离）：创建项目 → 上传原始素材并逐条标注是否需要肖像打码 → 自动打码与视频分析（语音转写字幕、镜头切分、静音检测、高光评分、内容分类）→ 按目标时长一键生成多条剪辑草稿 → 人工微调选段与字幕 → 自动合规审查 → 导出 1080×1920 成片或打包 zip 批量导出。大模型调用统一走可动态切换主备模型的大模型工厂，具备三层兜底与完整调用记录。
+一个单机自部署的 Web 应用（前后端分离）：创建项目（可先由点子王生成并采用选题）→ 上传原始素材并逐条标注是否需要肖像打码 → 自动打码与视频分析（语音转写字幕、镜头切分、静音检测、高光评分、内容分类）→ 按目标时长（可选定选题）一键生成多条剪辑草稿与口播脚本 → 人工微调选段、脚本与字幕 → 自动合规审查 → 导出 1080×1920 成片或打包 zip 批量导出 → 为成片生成三平台宣发物料并人工回填发布状态。大模型调用统一走可动态切换主备模型的大模型工厂，具备三层兜底与完整调用记录。后端按职责划分为四个独立的 LangGraph agent：视频分析 agent、编导 agent、点子王 agent、宣发 agent（见 ADR-0002）。
 
 ## User Stories
 
@@ -65,13 +65,23 @@ Status: ready-for-agent
 49. 我希望后端有统一的日志（结构化、带请求 ID、模型调用链路）与统一的异常处理和错误响应格式，出错时前端能看到可理解的错误。
 50. 我希望界面与文档使用中文，领域术语与 GLOSSARY.md 一致。
 51. 我不需要登录，应用只在本机单用户使用。
+52. 我想让后端的智能能力按职责划分为四个 agent（视频分析、编导、点子王、宣发），每个 agent 的结果都能在界面上看到并人工介入。
+53. 作为门店运营者，我想输入门店 / 产品、目标人群、想推的方向（均可选、可补充说明），让点子王生成一批选题（标题、切入角度、钩子、建议内容分类、素材建议、理由），以便决定推什么。
+54. 我想查看、编辑选题，并标记采用某一条选题；同一时间只采用一条，再次操作可取消采用。
+55. 我想在项目还没上传素材时也能让点子王生成选题；项目已有素材分析结果时点子王能参考它们。
+56. 我想让编导的口播脚本可以单独生成 / 重新生成，并在界面查看、编辑；编辑后的脚本在生成草稿时被直接采用。
+57. 我想在生成剪辑草稿时选择一个已采用的选题（也可不选），让编导围绕选题整理文案并编排；不选选题时按高光自动编排。
+58. 我想让编导在不选选题时只对字幕做整理 / 校对（纠正明显转写错误、对齐断句），不擅自改写语义。
+59. 我想对每条导出的成片一键生成抖音 / 小红书 / 视频号三个平台的宣发物料（标题、正文文案、话题标签、封面建议、发布时机建议），并可复制使用。
+60. 我想手动把每个平台的宣发记录标记为已发布（可填成片链接）或失败（可填原因），也可回退重新标记、重新生成物料。
 
 ## Implementation Decisions
 
 ### 总体架构
 
 - 单 bounded context，后端采用轻量 DDD 分层：领域层（项目、原始素材、打码标注、打码版素材、选段、剪辑草稿、字幕、视频分析、内容分类、合规审查、科普提示语、成片、导出任务、大模型路由、模型调用记录）、应用服务（编排用例）、基础设施适配器（PostgreSQL、本地文件存储、ffmpeg、FunASR / faster-whisper、PySceneDetect、人脸检测 ONNX 模型、大模型供应商）、HTTP API 层。
-- 外部依赖用端口 / 适配器隔离：大模型供应商、ASR、人脸检测、视频渲染、存储、任务队列都通过接口注入，测试可替换为 fake 适配器。
+- Agent 架构：后端四个 agent 位于 `backend/app/agents/<slug>/`（`analysis` 视频分析 / `director` 编导 / `ideation` 点子王 / `distribution` 宣发），每个 agent 恰好五个文件：`state.py`（TypedDict 状态 + Pydantic 结构化输出模型）、`nodes.py`（异步节点函数）、`prompts.py`（系统提示与节点提示词）、`utils.py`（本地工具、确定性算法、兜底与落库）、`graph.py`（`StateGraph` 组装并 compile）；公共约定（`AgentType` 枚举、能力命名等）放在 `backend/app/agents/common.py`。LangGraph 只负责状态流转与节点编排，所有大模型调用必须经大模型工厂（保留主备路由、三层兜底与调用记录）。批处理型 agent 由后台 `jobs` 驱动（`analyze` → 视频分析 agent，`generate_drafts` → 编导 agent），交互型 agent 走同步 API（点子王、口播脚本单独生成、宣发物料生成）。agent 之间松耦合，通过持久化业务数据衔接，不设总控 agent。详见 ADR-0002。
+- 外部依赖用端口 / 适配器隔离：大模型供应商、ASR、人脸检测、视频渲染、存储、任务队列都通过接口注入，测试可替换为 fake 适配器。发布适配器（真实平台自动发布）作为 v2 的端口预留。
 - 部署：Docker Compose 只承载 PostgreSQL（前后端暂不容器化；端口映射绑定 `127.0.0.1:5444:5432`，后端默认 7777、前端 Vite 默认 5173，均仅本机可访问）；后端用 uvicorn、前端用 Vite 本地启动。媒体文件放本地存储目录，元数据存 PostgreSQL。后端 / 前端 Dockerfile 保留作后续可选容器化（容器内后端监听 0.0.0.0，对外暴露由 compose 绑定控制；nginx 放开大文件流式上传与长请求超时，保留前端 `X-Request-ID`），镜像需含中文字体（fonts-noto-cjk）并预下载模型缓存。
 - 后台任务：单机无需 Redis；独立 worker 进程从 PostgreSQL 任务表领取任务（SKIP LOCKED、lease/heartbeat 心跳恢复、失败重试、dedupe_key 幂等、priority 优先级；实现可采用 procrastinate / pgqueuer 或等价机制），视频任务并发限制 1–2。接口返回任务 ID，前端轮询状态。
 
@@ -94,26 +104,37 @@ Status: ready-for-agent
 
 ### 视频分析
 
-- 对 ready 素材自动执行（可手动重新触发）：① ASR 前先做轻量降噪（ffmpeg afftdn / arnndn）；本地 ASR 默认 FunASR（Paraformer-zh + fsmn-vad + 中医热词），端口可切换 faster-whisper（加简体 initial_prompt 约束 + VAD）以应对中文效果对比；② PySceneDetect 镜头切分；③ 动态响度阈值静音 / 气口检测（参考 auto-editor 的自适应阈值，避免嘈杂环境固定 -35dB 阈值失效，辅以 VAD）；④ 由镜头、静音与字幕构造候选片段，交给大模型做高光评分与内容分类。
+- 由视频分析 agent 执行（`analyze` job 驱动，一次 graph run 对应一条 ready 素材），对 ready 素材自动执行、可手动重新触发，节点链为线性一条：`load_context` → `transcribe` → `detect_shots` → `detect_silences` → `build_candidates` → `score_highlights` → `classify` → `save`。失败重试由 `jobs` 表驱动整个 graph 重跑，失败可定位到具体节点；本地分析能力（ASR、镜头、静音、断句）以端口 / 工具函数形式由节点调用。
+- 节点职责：`transcribe` 做 ① ASR 前先做轻量降噪（ffmpeg afftdn / arnndn），本地 ASR 默认 FunASR（Paraformer-zh + fsmn-vad + 中医热词），端口可切换 faster-whisper（加简体 initial_prompt 约束 + VAD）以应对中文效果对比，并按断句规则产出字幕行；`detect_shots` 做 ② PySceneDetect 镜头切分；`detect_silences` 做 ③ 动态响度阈值静音 / 气口检测（参考 auto-editor 的自适应阈值，避免嘈杂环境固定 -35dB 阈值失效，辅以 VAD）；`build_candidates` 做 ④ 由镜头、静音与字幕构造候选片段并抽取关键帧。
 - 字幕断句规则：每行最多 16 个中文字符（可配置），优先在标点或 ≥300ms 停顿处断句；单行时长 0.8–6 秒，过短合并相邻、过长按停顿或字数再切；跨选段边界时在边界处拆分为多行，时长不足 0.2 秒的碎片丢弃。
-- 高光评分输入：素材镜头关键帧（来自该素材适用的工作版本）与转写文本、镜头信息。关键帧长边压到 ≤512px JPEG（质量约 80），按镜头分布每素材最多 12 帧；请求日志只存图片引用 / 哈希与文本摘要，不存 base64 原图。输出有序选段（素材 ID、起止秒、分数、理由）。内容分类输入相同，**逐条素材**输出四类之一及理由，持久化到该素材的分类与来源字段（未分析前为 NULL）。分析结果持久化（字幕行、镜头、静音区间、高光选段、素材分类及来源）。
+- 高光评分输入：素材镜头关键帧（来自该素材适用的工作版本）与转写文本、镜头信息。关键帧长边压到 ≤512px JPEG（质量约 80），按镜头分布每素材最多 12 帧；请求日志只存图片引用 / 哈希与文本摘要，不存 base64 原图。`score_highlights`（能力 `analysis.highlight`）输出有序选段（素材 ID、起止秒、分数、理由）。`classify`（能力 `analysis.classify`）输入相同，**逐条素材**输出四类之一及理由，持久化到该素材的分类与来源字段（未分析前为 NULL）。`save` 节点把分析结果写入业务表（字幕行、镜头、静音区间、高光选段、素材分类及来源）。
 - 兜底策略：高光评分默认兜底为本地启发式确定性评分（语音密度、音量、镜头变化频率、片段时长的加权评分）；内容分类默认兜底固定为「知识科普」并标记来源 fallback。非大模型层的分析失败可重试。
 - 用户可见：素材分析状态与重试；转写文本与时间戳；镜头、静音、高光结果；内容分类（可手动修改，来源变 manual）。
 
 ### 大模型工厂与三层兜底
 
-- 统一的大模型调用端口（能力名、提示词、prompt_version、输入摘要、期望 JSON 结构、超时与重试配置），由工厂根据路由配置构造供应商适配器：**通义千问 VL（默认 `qwen3-vl-plus`，DashScope OpenAI 兼容接口）为主力，豆包视觉大模型（默认 `doubao-seed-2-2-turbo-261215`，火山方舟 OpenAI 兼容接口 `/api/v3`）为备份**；两者按 OpenAI 兼容 Chat Completions 协议接入，base_url / api_key / model 均可配置。结构化输出统一用 `response_format: {"type": "json_object"}` + 提示词内嵌 JSON schema（不依赖各供应商对 json_schema 的支持差异）。工厂预留视频生成能力位给 v2。
+- 统一的大模型调用端口（能力名、提示词、prompt_version、输入摘要、期望 JSON 结构、超时与重试配置），能力名采用 `<agent>.<node>` 命名空间：`analysis.highlight`、`analysis.classify`、`director.script`、`ideation.topics`、`distribution.copy`；测试能力保持 `test`；prompt_version 由各 agent 的 `prompts.py` 声明。由工厂根据路由配置构造供应商适配器：**通义千问 VL（默认 `qwen3-vl-plus`，DashScope OpenAI 兼容接口）为主力，豆包视觉大模型（默认 `doubao-seed-2-2-turbo-261215`，火山方舟 OpenAI 兼容接口 `/api/v3`）为备份**；两者按 OpenAI 兼容 Chat Completions 协议接入，base_url / api_key / model 均可配置。结构化输出统一用 `response_format: {"type": "json_object"}` + 提示词内嵌 JSON schema（不依赖各供应商对 json_schema 的支持差异）。工厂预留视频生成能力位给 v2。
 - 两层失败语义 + 三层兜底：**传输层错误**（超时超过最大等待时间 / 连接异常 / 429 / 5xx）按指数退避 + jitter 重试最多 2 次；**校验层错误**（非法 JSON / JSON schema 不符）把校验错误回喂模型做 1 次修复（不占用传输重试次数）；主力仍失败 → 切换备份模型执行 1 次 → 仍失败返回该能力的默认兜底固定内容（高光评分走本地启发式；内容分类返回「知识科普」；通用调用返回固定失败占位 JSON）。兜底不得中断用户工作。
 - 模型路由：数据库设置表保存当前主力 / 备份模型（单行表，合法供应商由应用层模型注册表校验，表结构不写死供应商），环境变量提供默认值；通过 API 切换后热生效（无需重启）并持久化。
 - 调用记录表 `llm_call_logs`：`id`、`request_id`、`project_id`、`capability`、`prompt_version`、`provider`、`model`、`role`（primary / backup / fallback）、`attempt`、`attempt_kind`（initial / transport_retry / validation_repair / backup / fallback）、`success`、`error_type`、`error_message`、`prompt_tokens`、`completion_tokens`、`total_tokens`、`latency_ms`、`timeout_ms`、`request_payload`（JSONB，提示摘要 + 关键帧引用 / 哈希）、`response_payload`（JSONB，模型原始输出）、`created_at`；索引 `created_at`、`capability`、`provider`、`success`。每次尝试（含失败、重试、修复、切备、兜底）各记一行；保留期可配置。路由切换的 `PUT` 由应用层校验供应商属于模型注册表且 `primary != backup`。
 - 模型控制台 API：`GET /api/v1/llm/providers`（模型列表与配置状态，不返回密钥明文）、`GET /api/v1/llm/routing`、`PUT /api/v1/llm/routing`（动态切换主备）、`POST /api/v1/llm/test`（用当前路由做一次测试生成，返回模型输出、耗时、实际降级链路摘要）。前端提供「模型控制台」页面调用这些接口。
 
+### 点子王与选题
+
+- 点子王 agent 由同步 API `POST /api/v1/projects/{id}/topics/generate` 触发，请求体字段均可选：`store_or_product`（门店 / 产品）、`target_audience`（目标人群）、`focus`（想推的方向）、`extra_notes`（补充说明）、`count`（默认 5，可配置）。项目已有素材分析结果时自动拼入上下文；项目尚未上传素材也可生成选题。v1 不联网抓热点、不接 RAG。
+- 产出写入 `topics` 表：`title`（选题标题）、`angle`（切入角度）、`hook`（开头钩子句）、`suggested_category`（建议内容分类，四类之一）、`material_hint`（匹配的素材 / 选段建议，可为空）、`reason`（为什么适合这家店）；`adopted_at` 非空表示被采用。
+- 同一项目同一时间只采用一条选题：`POST /api/v1/topics/{id}/adopt` 采用新选题时自动清空旧的 `adopted_at`；`DELETE /api/v1/topics/{id}/adopt` 取消采用。`GET /api/v1/projects/{id}/topics` 列出选题，`PATCH /api/v1/topics/{id}` 编辑字段。采用只标记选中状态，不自动触发编导。
+- 大模型能力 `ideation.topics`；失败由大模型工厂兜底，兜底占位内容不当作有效选题落库，向用户返回明确失败并可重试。
+
 ### 剪辑草稿与微调
 
-- 草稿生成参数：目标时长 15 / 30 / 60s（默认 30s）、候选数（默认 3 条）。根据高光评分选段与镜头 / 静音 / 字幕数据，为每个候选用不同的选段组合、顺序与裁剪拼出尽量接近目标时长的成片（允许 ±1 秒；素材总长不足时取全部可用素材并提示用户）。
+- 编导 agent（`generate_drafts` job 驱动）节点链：`load_context`（读素材高光、镜头、静音、字幕、分类）→ `script`（文案节点）→ `arrange`（编排节点，`utils.py` 中的确定性算法）→ `save`（写 `drafts` / `draft_segments` / `draft_subtitles`）。草稿生成参数：目标时长 15 / 30 / 60s（默认 30s）、候选数（默认 3 条）、可选 `topic_id`（已采用的选题）。根据高光评分选段与镜头 / 静音 / 字幕数据，为每个候选用不同的选段组合、顺序与裁剪拼出尽量接近目标时长的成片（允许 ±1 秒；素材总长不足时取全部可用素材并提示用户）。
+- 编导文案节点（能力 `director.script`）：无选题时只对转写字幕做整理 / 校对（纠正明显转写错误、按断句规则对齐），不改写语义；有选题时基于选题生成**口播脚本**（分句、可标注对应选段 / 建议时长），持久化到 `scripts` 表（`content` 全文可编辑，`topic_id` 关联选题），并按脚本校对字幕写回草稿。发草稿生成请求携带 `topic_id` 时，若该选题已有脚本则直接复用，否则先由文案节点生成并存库。
+- 口播脚本可单独生成与编辑：`POST /api/v1/projects/{id}/scripts/generate`（带 `topic_id`）、`GET /api/v1/projects/{id}/scripts`、`PATCH /api/v1/scripts/{id}`。有选题时编排围绕脚本与选题的匹配选段进行；无选题时沿用按高光自动编排。编排为确定性算法，不交给大模型；候选差异与目标时长规则不变。
+- 新增迁移 `003_agent_tables.sql`（不修改 001 / 002）建立 `topics`、`scripts`、`distribution_posts` 三张表。
 - 剪辑草稿存为可编辑结构：有序选段列表（素材 ID、源起止时间、成片顺序）+ 字幕行（文本、起止时间，按选段裁剪对齐到成片时间轴；跨边界字幕拆分，<0.2s 碎片丢弃）+ 内容分类 + 是否含科普提示语。草稿分类由所含选段对应素材的逐条分类聚合：取选段总时长占比最高的类别；平票时保守取「知识科普」；草稿记录分类来源（聚合自 llm / fallback，或草稿层手动修改标为 manual）。候选之间在选段组合或顺序上有差异。
 - 人工微调：增加选段、删除选段、调整选段顺序、调整每段起止点、编辑字幕文本；增删改后重新计算成片时间轴并裁剪对齐字幕；自动保存草稿。选段排序调整在事务内完成（唯一排序约束设为 DEFERRABLE INITIALLY DEFERRED，避免中间态撞唯一键）。支持重新生成候选。
-- 明确不做：多轨道、转场、滤镜、BGM、封面、标题文案、画中画。
+- 明确不做：多轨道、转场、滤镜、BGM、封面图（宣发仅生成封面建议文案）、画中画。
 
 ### 合规审查与科普提示语
 
@@ -126,10 +147,17 @@ Status: ready-for-agent
 - 字幕使用 ASS + libass 烧录（底部居中、白字黑边、中文字体 fonts-noto-cjk），前端预览用同一份样式参数（字号 / 边距 / 位置 / 描边 / 颜色）渲染，保证所见即所得；知识科普成片在最后 3 秒叠加提示语；成片总时长与草稿一致（不因提示语延长）。
 - 导出任务异步执行，有进度 / 状态 / 失败重试；支持单条成片下载（含 Range），也支持多选草稿批量导出并打包 zip 下载。
 
+### 宣发（半自动）
+
+- 宣发 agent 由同步 API `POST /api/v1/exports/{id}/distribution/generate` 触发，面向导出成功的成片（export），一次为抖音 `douyin`、小红书 `xiaohongshu`、视频号 `shipinhao` 三个固定平台生成发布物料；文本类大模型调用，失败即前端提示可重试（重试 / 兜底 / 调用记录由大模型工厂负责）。
+- 每平台一条宣发记录（`distribution_posts`，唯一约束 `(export_id, platform)`）：`title`（标题）、`body`（正文文案）、`hashtags`（话题标签列表，jsonb）、`cover_suggestion`（封面建议文案）、`schedule_suggestion`（建议发布时机）；`status` 为 `pending`（待发布）/ `published`（已发布）/ `failed`（失败）；`published_url`、`failure_reason` 由用户回填。大模型能力 `distribution.copy`。
+- 人工去平台发布后，通过 `PATCH /api/v1/distribution-posts/{id}` 标记 `published`（可填 `published_url`，记录 `published_at`）或 `failed`（可填 `failure_reason`），可回退重新标记；`GET /api/v1/exports/{id}/distribution` 查看。重新生成按 `(export_id, platform)` 覆盖物料字段并将状态重置为 `pending`、清空 `published_url` 与 `failure_reason`，记录行保留。
+- 边界：发布标题、平台正文、话题标签等对外发布文案归宣发 agent；成片内的字幕与口播脚本归编导 agent。v1 预留发布适配器端口，真实平台自动发布属于 v2。
+
 ### 前端
 
 - React + TypeScript（Vite）单页应用，中文界面，与后端 REST 交互，任务状态轮询。
-- 页面：项目列表与新建；项目详情（上传、素材列表与打码标注、处理状态、预览、分析结果与内容分类）；草稿编辑器（候选切换、时间线选段编辑、字幕编辑、预览播放器、合规提示、导出）；模型控制台（主备查看 / 切换 / 测试生成）；导出文件下载。预览播放走支持 Range 的后端媒体接口；字幕预览与成品共用同一份样式参数。
+- 页面：项目列表与新建；项目详情（上传、素材列表与打码标注、处理状态、预览、分析结果与内容分类、**选题面板**：输入表单 → 生成 → 列表 → 编辑 / 采用）；草稿编辑器（候选切换、时间线选段编辑、字幕编辑、**口播脚本查看 / 编辑区**、预览播放器、合规提示、导出）；模型控制台（主备查看 / 切换 / 测试生成）；导出文件下载与**宣发卡片**（每条成片「宣发生成」按钮、三平台物料卡片、复制文案、标记已发布 / 失败）。预览播放走支持 Range 的后端媒体接口；字幕预览与成品共用同一份样式参数。
 
 ### 测试 seam（已与用户确认）
 
@@ -143,7 +171,13 @@ Status: ready-for-agent
 - 模块与测试内容：
   - 后端 HTTP API 集成测试：项目与素材生命周期（含删除被草稿引用素材的业务拦截）、上传校验（格式 / 时长 / 数量 / 大小 / 旋转元数据归一化）、打码标注与状态机、分析编排、草稿生成与微调、合规审查（归一化命中 / 风险级别）、科普提示语触发、导出文件规格（用 ffprobe 校验分辨率 / 帧率 / 时长 / 编码 / 音频流）与 zip 打包、媒体 Range 请求、模型路由接口与控制台测试接口。
   - 基础设施：500 未捕获异常响应带 `X-Request-ID` 且错误体带 `request_id`、日志记录带 request_id 且 exc_info 中密钥被脱敏、观测字段（prompt_tokens / completion_tokens / total_tokens / dedupe_key 等）不被脱敏、`/health` 与 `/ready`（200 / 503）行为、storage_root 相对路径按仓库根目录解析、迁移幂等与 advisory lock。
-  - 大模型工厂：传输层重试（次数、指数退避）、校验修复 1 次、切备份、最终兜底固定内容、超时处理、json_object 解析失败、动态路由切换持久化与热生效（应用层校验 primary != backup）、每次尝试写入调用记录（含 prompt_version、attempt_kind、token、request 摘要 / response 原文）、日志脱敏。
+  - 大模型工厂：传输层重试（次数、指数退避）、校验修复 1 次、切备份、最终兜底固定内容、超时处理、json_object 解析失败、动态路由切换持久化与热生效（应用层校验 primary != backup）、每次尝试写入调用记录（含 prompt_version、attempt_kind、token、request 摘要 / response 原文）、日志脱敏、`capability` 使用 `<agent>.<node>` 命名空间（`analysis.highlight` / `analysis.classify` / `director.script` / `ideation.topics` / `distribution.copy`）且 `prompt_version` 有值。
+  - Agent（HTTP API 集成测试 + fake 大模型 / fake 本地适配器；agent 内部算法可配单元测试）：
+    - 视频分析 agent：一次 `analyze` job 产出字幕行、镜头、静音、高光与分类并落库；大模型失败时高光回退启发式为确定性可复现结果、分类兜底「知识科普」并标记来源；job 失败重跑可恢复。
+    - 点子王 agent：无素材项目也可生成选题并落库；编辑字段；采用互斥（采用新选题清空旧采用）与取消采用；大模型兜底占位不落库并返回明确失败。
+    - 编导 agent：无选题时字幕整理不改写语义；有选题时口播脚本生成落库、已有脚本复用、人工编辑后的脚本被编排采用；编排算法满足目标时长 ±1 秒与候选差异；草稿生成接口接受可选 `topic_id`。
+    - 宣发 agent：每成片每平台一条记录与唯一约束；物料字段完整；重新生成覆盖物料并重置状态、记录行保留；`PATCH` 状态流转 `pending → published`（带链接）/ `failed`（带原因）与回退。
+    - 公共：agent 目录约定（每 agent 五文件）与四个 graph 可编译；`llm_call_logs.capability` 命名空间与 `prompt_version` 记录。
   - 迁移测试 fixture：创建真实 PostgreSQL 临时测试库 → 跑迁移 → 用后删除；数据库不可用时跳过。
   - 外部适配器契约：LLM 供应商适配器（OpenAI 兼容协议解析、token 统计、错误分类）、ASR（默认 FunASR 与可选 faster-whisper 对测试音频夹具的输出格式与断句规则）、人脸检测打码（在合成测试视频中拼入可公开的测试人脸图，验证人脸框外扩与马赛克区域、覆盖率不足回退 / 失败）。
   - 迁移脚本：编号 SQL 通过迁移器重复执行幂等，记录到 schema_migrations。
@@ -154,12 +188,12 @@ Status: ready-for-agent
 
 ## Out of Scope
 
-- v2：抖音 / 小红书 / 视频号账号连接与自动宣发；接入视频生成 API（API key）生成宣发视频；自动脚本；RAG 中医科普知识库接入（v1 只预留文案来源扩展位）；平台级完整合规审核；车牌打码（门店场景，egoblur 参考）。
+- v2：抖音 / 小红书 / 视频号账号连接与真实自动发布（v1 为半自动宣发，预留发布适配器端口）；接入视频生成 API（API key）生成宣发视频；RAG 中医科普知识库接入（v1 只预留文案来源扩展位）；点子王联网抓取热点 / 趋势（预留工具节点）；总控流水线 agent（v1 四个 agent 松耦合独立触发）；平台级完整合规审核；车牌打码（门店场景，egoblur 参考）。
 - v1 明确不做：BGM、封面、标题文案、滤镜、转场、多轨道、画中画；多用户 / 登录 / 权限；词库管理界面；手动补码；人脸跟随 / 智能重构图（横屏仅居中裁切）；移动端原生 App；前后端容器化部署（当前仅本地启动前后端 + Docker 运行 PostgreSQL）；实时敏感词校验。
 
 ## Further Notes
 
-- 领域术语以根目录 `GLOSSARY.md` 为准；不可逆的隐私决策见 `docs/adr/0001-mask-faces-at-import.md`。
+- 领域术语以根目录 `GLOSSARY.md` 为准；不可逆的隐私决策见 `docs/adr/0001-mask-faces-at-import.md`；Agent 划分与编排决策见 `docs/adr/0002-agents-as-langgraph-orchestration.md`。
 - v1 细节已按开源实践评审敲定（auto-editor 动态静音阈值、FunASR 中文转写、deface 逐帧打码思路、ASS/libass 字幕、Sensitive-lexicon 归一化、procrastinate / pgqueuer 队列经验等）。
 - 通义千问 / 豆包的 API key 目前未提供，先用环境变量占位；默认 base_url 与模型名已填（`qwen3-vl-plus` / `doubao-seed-2-2-turbo-261215`），可在 `.env` 中覆盖；模型名以各自控制台当前可用为准（方舟也可填推理接入点 ID `ep-...`）。
 - 素材来源为手机拍摄：以竖屏 9:16 为主，也接受横屏（居中裁切）；预设部分素材带口播、环境音较杂、普通话。

@@ -106,3 +106,181 @@ export function describeError(error: unknown): string {
   }
   return error instanceof Error ? error.message : '请求失败'
 }
+
+// ── 项目与原始素材（ticket 02） ──
+
+export interface Project {
+  id: string
+  name: string
+  content_category: string | null
+  content_category_source: string | null
+  created_at: string
+  updated_at: string
+}
+
+export interface Clip {
+  id: string
+  project_id: string
+  original_filename: string
+  needs_masking: boolean
+  status: 'uploaded' | 'processing' | 'ready' | 'failed'
+  failure_reason: string | null
+  duration_seconds: number | null
+  width: number | null
+  height: number | null
+  rotation_degrees: number
+  analysis_status: string
+  content_category: string | null
+  content_category_source: string | null
+  created_at: string
+  updated_at: string
+}
+
+export interface ProjectDetail extends Project {
+  clips: Clip[]
+}
+
+export const CLIP_STATUS_LABELS: Record<Clip['status'], string> = {
+  uploaded: '上传完成（待转码）',
+  processing: '处理中',
+  ready: '就绪',
+  failed: '失败',
+}
+
+export function fetchProjects(): Promise<Project[]> {
+  return apiFetch<Project[]>('/api/v1/projects')
+}
+
+export function createProject(name: string): Promise<Project> {
+  return apiFetch<Project>('/api/v1/projects', {
+    method: 'POST',
+    body: JSON.stringify({ name }),
+  })
+}
+
+export function fetchProject(projectId: string): Promise<ProjectDetail> {
+  return apiFetch<ProjectDetail>(`/api/v1/projects/${projectId}`)
+}
+
+export function renameProject(projectId: string, name: string): Promise<Project> {
+  return apiFetch<Project>(`/api/v1/projects/${projectId}`, {
+    method: 'PATCH',
+    body: JSON.stringify({ name }),
+  })
+}
+
+export function deleteProject(projectId: string): Promise<void> {
+  return apiFetch<void>(`/api/v1/projects/${projectId}`, { method: 'DELETE' })
+}
+
+export interface ClipUploadItem {
+  file: File
+  needsMasking: boolean
+}
+
+export function uploadClips(
+  projectId: string,
+  items: ClipUploadItem[],
+): Promise<Clip[]> {
+  const form = new FormData()
+  for (const item of items) {
+    form.append('files', item.file, item.file.name)
+    form.append('needs_masking', item.needsMasking ? 'true' : 'false')
+  }
+  return apiFetch<Clip[]>(`/api/v1/projects/${projectId}/clips`, {
+    method: 'POST',
+    body: form,
+  })
+}
+
+export function updateClipMasking(clipId: string, needsMasking: boolean): Promise<Clip> {
+  return apiFetch<Clip>(`/api/v1/clips/${clipId}`, {
+    method: 'PATCH',
+    body: JSON.stringify({ needs_masking: needsMasking }),
+  })
+}
+
+export function retryClip(clipId: string): Promise<Clip> {
+  return apiFetch<Clip>(`/api/v1/clips/${clipId}/retry`, { method: 'POST' })
+}
+
+export function deleteClip(clipId: string): Promise<void> {
+  return apiFetch<void>(`/api/v1/clips/${clipId}`, { method: 'DELETE' })
+}
+
+export function clipMediaUrl(clipId: string): string {
+  return `/api/v1/clips/${clipId}/media`
+}
+
+// ── 大模型工厂与模型控制台（ticket 05） ──
+
+export interface LlmProvider {
+  name: string
+  display_name: string
+  model: string
+  base_url: string
+  configured: boolean
+}
+
+export interface LlmRouting {
+  primary_provider: string
+  backup_provider: string
+  updated_at: string | null
+}
+
+export interface LlmAttemptTrace {
+  attempt: number
+  role: 'primary' | 'backup' | 'fallback'
+  attempt_kind: 'initial' | 'transport_retry' | 'validation_repair' | 'backup' | 'fallback'
+  provider: string
+  model: string
+  success: boolean
+  error_type: string | null
+  error_message: string | null
+  latency_ms: number | null
+  prompt_tokens: number | null
+  completion_tokens: number | null
+  total_tokens: number | null
+}
+
+export interface LlmTestResponse {
+  result: unknown
+  success: boolean
+  degraded: boolean
+  role: 'primary' | 'backup' | 'fallback'
+  provider: string
+  model: string
+  elapsed_ms: number
+  capability: string
+  prompt_version: string
+  raw_content: string | null
+  chain: LlmAttemptTrace[]
+}
+
+export function fetchLlmProviders(): Promise<LlmProvider[]> {
+  return apiFetch<LlmProvider[]>('/api/v1/llm/providers')
+}
+
+export function fetchLlmRouting(): Promise<LlmRouting> {
+  return apiFetch<LlmRouting>('/api/v1/llm/routing')
+}
+
+export function updateLlmRouting(
+  primaryProvider: string,
+  backupProvider: string,
+): Promise<LlmRouting> {
+  return apiFetch<LlmRouting>('/api/v1/llm/routing', {
+    method: 'PUT',
+    body: JSON.stringify({
+      primary_provider: primaryProvider,
+      backup_provider: backupProvider,
+    }),
+  })
+}
+
+export function testLlm(prompt?: string): Promise<LlmTestResponse> {
+  return apiFetch<LlmTestResponse>('/api/v1/llm/test', {
+    method: 'POST',
+    body: JSON.stringify(prompt && prompt.trim() ? { prompt: prompt.trim() } : {}),
+  })
+}
