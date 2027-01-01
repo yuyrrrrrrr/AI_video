@@ -9,6 +9,7 @@ from app.api.exports import router as exports_router
 from app.api.llm import router as llm_router
 from app.api.projects import router as projects_router
 from app.api.scripts import router as scripts_router
+from app.api.topics import router as topics_router
 from app.config import get_settings
 from app.core.exceptions import register_exception_handlers
 from app.core.logging import configure_logging
@@ -42,6 +43,7 @@ def create_app() -> FastAPI:
     app.include_router(scripts_router, prefix=settings.api_prefix)
     app.include_router(exports_router, prefix=settings.api_prefix)
     app.include_router(export_batches_router, prefix=settings.api_prefix)
+    app.include_router(topics_router, prefix=settings.api_prefix)
     return app
 
 

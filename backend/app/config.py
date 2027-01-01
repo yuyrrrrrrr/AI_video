@@ -80,6 +80,9 @@ class Settings(BaseSettings):
     export_fonts_dir: str = ""
     export_ffmpeg_path: str = ""  # 留空时优先用 imageio-ffmpeg 自带的 libass 版 ffmpeg
 
+    # 点子王：默认一次产出选题数
+    ideation_default_count: int = 5
+
     # 大模型工厂：通义千问（主力）→ 豆包（备选）
     llm_primary_provider: str = "qwen"
     llm_backup_provider: str = "doubao"

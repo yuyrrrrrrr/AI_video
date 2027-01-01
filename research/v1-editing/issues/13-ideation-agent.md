@@ -4,10 +4,10 @@
 
 **Blocked by:** 12
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] `app/agents/ideation/` 五文件齐全且 graph 可编译；同步生成接口按请求字段与项目素材上下文产出选题并写入 `topics`
-- [ ] 无素材项目也可生成；`suggested_category` 仅四类之一或为空；列表与编辑接口可用
-- [ ] 采用互斥：采用新选题后同项目其余选题 `adopted_at` 清空；取消采用可用；重复采用幂等
-- [ ] 大模型兜底占位内容不落库，接口返回明确失败且可重试
-- [ ] HTTP API 集成测试（fake 大模型适配器）覆盖生成 / 编辑 / 采用 / 取消采用 / 兜底；前端 `pnpm typecheck` 与 `pnpm build` 通过，选题面板可用
+- [x] `app/agents/ideation/` 五文件齐全且 graph 可编译；同步生成接口按请求字段与项目素材上下文产出选题并写入 `topics`
+- [x] 无素材项目也可生成；`suggested_category` 仅四类之一或为空；列表与编辑接口可用
+- [x] 采用互斥：采用新选题后同项目其余选题 `adopted_at` 清空；取消采用可用；重复采用幂等
+- [x] 大模型兜底占位内容不落库，接口返回明确失败且可重试
+- [x] HTTP API 集成测试（fake 大模型适配器）覆盖生成 / 编辑 / 采用 / 取消采用 / 兜底；前端 `pnpm typecheck` 与 `pnpm build` 通过，选题面板可用

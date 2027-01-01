@@ -36,6 +36,7 @@ import {
   type Topic,
 } from '../api/client'
 import { DraftEditor, ScriptsPanel } from './DraftEditor'
+import { TopicsPanel } from './TopicsPanel'
 
 interface SelectedFile {
   file: File
@@ -51,6 +52,7 @@ export function ProjectDetailPage() {
   const [uploading, setUploading] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
   const fileInputRef = useRef<HTMLInputElement | null>(null)
+  const [topicsVersion, setTopicsVersion] = useState(0)
 
   const load = useCallback(
     async (silent = false) => {
@@ -280,12 +282,24 @@ export function ProjectDetailPage() {
         </div>
       )}
 
-      <DraftsSection projectId={project.id} clips={project.clips} />
+      <TopicsPanel
+        projectId={project.id}
+        onChanged={() => setTopicsVersion((version) => version + 1)}
+      />
+      <DraftsSection projectId={project.id} clips={project.clips} topicsVersion={topicsVersion} />
     </section>
   )
 }
 
-function DraftsSection({ projectId, clips }: { projectId: string; clips: Clip[] }) {
+function DraftsSection({
+  projectId,
+  clips,
+  topicsVersion,
+}: {
+  projectId: string
+  clips: Clip[]
+  topicsVersion: number
+}) {
   const [drafts, setDrafts] = useState<Draft[]>([])
   const [topics, setTopics] = useState<Topic[]>([])
   const [selectedDraftId, setSelectedDraftId] = useState<string | null>(null)
@@ -313,10 +327,13 @@ function DraftsSection({ projectId, clips }: { projectId: string; clips: Clip[] 
   }, [projectId])
 
   useEffect(() => {
-    reloadDrafts()
     fetchProjectTopics(projectId)
       .then((list) => setTopics(list.filter((topic) => topic.adopted_at)))
       .catch(() => setTopics([]))
+  }, [projectId, topicsVersion])
+
+  useEffect(() => {
+    reloadDrafts()
     fetchProjectBatches(projectId)
       .then((list) => setBatch(list[0] ?? null))
       .catch(() => setBatch(null))

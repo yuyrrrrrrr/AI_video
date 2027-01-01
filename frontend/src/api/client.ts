@@ -643,3 +643,48 @@ export function retryExportBatch(batchId: string): Promise<BatchRecord> {
 export function batchZipUrl(batchId: string): string {
   return `/api/v1/export-batches/${batchId}/download`
 }
+
+
+// ── 点子王选题（ticket 13） ──
+
+export interface TopicGeneratePayload {
+  store_or_product?: string | null
+  target_audience?: string | null
+  focus?: string | null
+  extra_notes?: string | null
+  count?: number | null
+}
+
+export interface TopicUpdatePayload {
+  title?: string | null
+  angle?: string | null
+  hook?: string | null
+  suggested_category?: string | null
+  material_hint?: string | null
+  reason?: string | null
+}
+
+export function generateTopics(
+  projectId: string,
+  payload: TopicGeneratePayload,
+): Promise<{ topics: Topic[] }> {
+  return apiFetch<{ topics: Topic[] }>(`/api/v1/projects/${projectId}/topics/generate`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+}
+
+export function updateTopic(topicId: string, payload: TopicUpdatePayload): Promise<Topic> {
+  return apiFetch<Topic>(`/api/v1/topics/${topicId}`, {
+    method: 'PATCH',
+    body: JSON.stringify(payload),
+  })
+}
+
+export function adoptTopic(topicId: string): Promise<Topic> {
+  return apiFetch<Topic>(`/api/v1/topics/${topicId}/adopt`, { method: 'POST' })
+}
+
+export function unadoptTopic(topicId: string): Promise<Topic> {
+  return apiFetch<Topic>(`/api/v1/topics/${topicId}/adopt`, { method: 'DELETE' })
+}
