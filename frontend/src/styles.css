@@ -810,3 +810,135 @@ a.button {
   flex-direction: column;
   gap: 12px;
 }
+
+/* ── 草稿编辑器（ticket 08） ── */
+
+.editor-layout {
+  display: flex;
+  gap: 20px;
+  flex-wrap: wrap;
+}
+
+.preview-column {
+  width: 210px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.preview-frame {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 9 / 16;
+  background: #000000;
+  border-radius: 10px;
+  overflow: hidden;
+  cursor: pointer;
+}
+
+.preview-frame video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.preview-subtitle {
+  position: absolute;
+  left: 4px;
+  right: 4px;
+  bottom: 14px;
+  text-align: center;
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 600;
+  text-shadow: 0 0 2px #000, 1px 1px 2px #000, -1px -1px 2px #000;
+  pointer-events: none;
+}
+
+.preview-overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #ffffff;
+  font-size: 13px;
+  background: rgba(0, 0, 0, 0.25);
+}
+
+.preview-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.editor-column {
+  flex: 1;
+  min-width: 320px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.segment-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border: 1px solid #eef2f7;
+  border-radius: 8px;
+  background: #ffffff;
+  font-size: 12px;
+}
+
+.segment-name {
+  max-width: 140px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.segment-time {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: #52606d;
+}
+
+.input.tiny {
+  width: 70px;
+  padding: 3px 6px;
+  font-size: 12px;
+  flex: none;
+}
+
+.add-segment-row {
+  border-style: dashed;
+}
+
+.subtitle-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.subtitle-row .input {
+  flex: 1;
+  padding: 4px 8px;
+  font-size: 13px;
+}
+
+.script-textarea {
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid #cbd2d9;
+  border-radius: 8px;
+  font-family: inherit;
+  font-size: 13px;
+  line-height: 1.6;
+  resize: vertical;
+  color: #1f2933;
+}

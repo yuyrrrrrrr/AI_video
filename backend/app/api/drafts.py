@@ -14,6 +14,26 @@ class DraftGenerateRequest(BaseModel):
     topic_id: UUID | None = None
 
 
+class SegmentCreateRequest(BaseModel):
+    clip_id: UUID
+    source_start_seconds: float
+    source_end_seconds: float
+    position_index: int | None = None
+
+
+class SegmentUpdateRequest(BaseModel):
+    source_start_seconds: float | None = None
+    source_end_seconds: float | None = None
+
+
+class SegmentOrderRequest(BaseModel):
+    segment_ids: list[int]
+
+
+class SubtitleUpdateRequest(BaseModel):
+    text: str
+
+
 @router.post("/projects/{project_id}/drafts/generate", status_code=202)
 def generate_drafts(project_id: UUID, payload: DraftGenerateRequest | None = None):
     """为项目排一个编导 agent 的 generate_drafts 任务（目标时长 15/30/60，可选已采用选题）。"""
@@ -34,3 +54,44 @@ def list_drafts(project_id: UUID):
 @router.get("/drafts/{draft_id}")
 def get_draft(draft_id: UUID):
     return draft_service.get_draft(draft_id)
+
+
+@router.post("/drafts/{draft_id}/segments")
+def add_draft_segment(draft_id: UUID, payload: SegmentCreateRequest):
+    """在草稿中增加选段（自动重算时间轴与字幕）。"""
+    return draft_service.add_draft_segment(
+        draft_id,
+        clip_id=payload.clip_id,
+        source_start_seconds=payload.source_start_seconds,
+        source_end_seconds=payload.source_end_seconds,
+        position_index=payload.position_index,
+    )
+
+
+@router.patch("/drafts/{draft_id}/segments/order")
+def reorder_draft_segments(draft_id: UUID, payload: SegmentOrderRequest):
+    """调整选段顺序（两阶段更新 order_index，避免唯一约束中间态冲突）。"""
+    return draft_service.reorder_draft_segments(draft_id, payload.segment_ids)
+
+
+@router.patch("/drafts/{draft_id}/segments/{segment_id}")
+def update_draft_segment(draft_id: UUID, segment_id: int, payload: SegmentUpdateRequest):
+    """调整某个选段的源起止点（限制在素材时长内）。"""
+    return draft_service.update_draft_segment(
+        draft_id,
+        segment_id,
+        source_start_seconds=payload.source_start_seconds,
+        source_end_seconds=payload.source_end_seconds,
+    )
+
+
+@router.delete("/drafts/{draft_id}/segments/{segment_id}")
+def delete_draft_segment(draft_id: UUID, segment_id: int):
+    """删除选段（至少保留一个选段），自动重算时间轴与字幕。"""
+    return draft_service.delete_draft_segment(draft_id, segment_id)
+
+
+@router.patch("/drafts/{draft_id}/subtitles/{subtitle_id}")
+def update_draft_subtitle(draft_id: UUID, subtitle_id: int, payload: SubtitleUpdateRequest):
+    """编辑字幕文本（自动保存）。"""
+    return draft_service.update_draft_subtitle(draft_id, subtitle_id, payload.text)

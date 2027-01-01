@@ -383,6 +383,10 @@ def arrange_drafts(
                         "start_seconds": round(offset + inter_start - seg["start_seconds"], 3),
                         "end_seconds": round(offset + inter_end - seg["start_seconds"], 3),
                         "text": line["text"],
+                        "clip_id": seg["clip_id"],
+                        "line_index": int(line["line_index"]),
+                        "source_start_seconds": round(inter_start, 3),
+                        "source_end_seconds": round(inter_end, 3),
                     }
                 )
             segments_out.append(
@@ -472,14 +476,19 @@ def save_drafts(project_id, drafts: list[dict[str, Any]], *, target_duration_sec
                 )
             for order_index, subtitle in enumerate(draft["subtitles"]):
                 cur.execute(
-                    "INSERT INTO draft_subtitles (draft_id, order_index, start_seconds, end_seconds, text) "
-                    "VALUES (%s, %s, %s, %s, %s)",
+                    "INSERT INTO draft_subtitles (draft_id, order_index, start_seconds, end_seconds, text, "
+                    "source_clip_id, source_line_index, source_start_seconds, source_end_seconds) "
+                    "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)",
                     (
                         draft_id,
                         order_index,
                         subtitle["start_seconds"],
                         subtitle["end_seconds"],
                         subtitle["text"],
+                        subtitle.get("clip_id"),
+                        subtitle.get("line_index"),
+                        subtitle.get("source_start_seconds"),
+                        subtitle.get("source_end_seconds"),
                     ),
                 )
             saved_ids.append(draft_id)

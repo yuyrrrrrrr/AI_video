@@ -27,6 +27,7 @@ import {
   type ProjectDetail,
   type Topic,
 } from '../api/client'
+import { DraftEditor, ScriptsPanel } from './DraftEditor'
 
 interface SelectedFile {
   file: File
@@ -347,8 +348,6 @@ function DraftsSection({ projectId, clips }: { projectId: string; clips: Clip[] 
     }
   }
 
-  const clipName = (clipId: string) =>
-    clips.find((clip) => clip.id === clipId)?.original_filename ?? clipId.slice(0, 8)
   const selectedDraft = drafts.find((draft) => draft.id === selectedDraftId) ?? null
 
   return (
@@ -445,58 +444,20 @@ function DraftsSection({ projectId, clips }: { projectId: string; clips: Clip[] 
           </div>
 
           {selectedDraft && (
-            <div className="card draft-detail">
-              <div className="clip-meta">
-                <span className="badge">
-                  目标 {selectedDraft.target_duration_seconds} 秒 · 实际{' '}
-                  {selectedDraft.total_duration_seconds.toFixed(1)} 秒
-                </span>
-                <span className="badge">
-                  分类：{selectedDraft.content_category ?? '未分类'}（
-                  {CATEGORY_SOURCE_LABELS[selectedDraft.category_source ?? ''] ??
-                    selectedDraft.category_source ??
-                    '—'}
-                  ）
-                </span>
-                {selectedDraft.includes_disclaimer && <span className="badge">含科普提示语</span>}
-              </div>
-
-              <div className="analysis-section">
-                <div className="analysis-title">
-                  选段顺序（{selectedDraft.segments.length} 段）
-                </div>
-                {selectedDraft.segments.map((segment) => (
-                  <div className="highlight-item" key={segment.id}>
-                    <span className="score-pill">#{segment.order_index + 1}</span>
-                    <span>{clipName(segment.clip_id)}</span>
-                    <span className="muted small-text">
-                      {segment.source_start_seconds.toFixed(1)}s –{' '}
-                      {segment.source_end_seconds.toFixed(1)}s（
-                      {(segment.source_end_seconds - segment.source_start_seconds).toFixed(1)} 秒）
-                    </span>
-                  </div>
-                ))}
-              </div>
-
-              <div className="analysis-section">
-                <div className="analysis-title">
-                  字幕时间轴（{selectedDraft.subtitles.length} 行）
-                </div>
-                <ul className="transcript-list">
-                  {selectedDraft.subtitles.map((subtitle) => (
-                    <li key={subtitle.id}>
-                      <span className="time-tag">
-                        {subtitle.start_seconds.toFixed(1)}s–{subtitle.end_seconds.toFixed(1)}s
-                      </span>
-                      {subtitle.text}
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            </div>
+            <DraftEditor
+              draft={selectedDraft}
+              clips={clips}
+              onUpdated={(updated) => {
+                setDrafts((prev) =>
+                  prev.map((item) => (item.id === updated.id ? updated : item)),
+                )
+                setNotice('已自动保存')
+              }}
+            />
           )}
         </>
       )}
+      <ScriptsPanel projectId={projectId} />
     </>
   )
 }

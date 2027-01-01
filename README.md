@@ -93,4 +93,5 @@ pnpm build
 - [x] ticket 12：Agent 公共约定与 agent 业务表（AgentType、能力命名空间、迁移 003：topics / scripts / distribution_posts）
 - [x] ticket 06：视频分析 agent（8 节点 LangGraph 链、自动排队 analyze 任务、高光 / 分类兜底、内容分类手动修改、分析结果 API 与前端展示）
 - [x] ticket 07：编导 agent（load_context→script→arrange→save；字幕校对 / 口播脚本生成与复用；确定性编排生成 3 候选草稿、±1 秒、字幕裁剪对齐；草稿 / 脚本 API 与前端草稿列表）
-- [ ] 草稿编辑器、合规审查、导出、点子王、宣发（见 `research/v1-editing/issues/`）
+- [x] ticket 08：草稿编辑器与人工微调（选段增删 / 排序 / 起止点 / 字幕编辑自动保存，时间轴重算并保留人工字幕，迁移 004 字幕血缘；9:16 预览叠加字幕；口播脚本编辑区）
+- [ ] 合规审查、导出、点子王、宣发（见 `research/v1-editing/issues/`）

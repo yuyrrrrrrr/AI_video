@@ -40,7 +40,8 @@ def _draft_dict(cur, row: dict) -> dict:
         for item in cur.fetchall()
     ]
     cur.execute(
-        "SELECT id, order_index, start_seconds, end_seconds, text FROM draft_subtitles "
+        "SELECT id, order_index, start_seconds, end_seconds, text, source_clip_id, "
+        "source_line_index, source_start_seconds, source_end_seconds FROM draft_subtitles "
         "WHERE draft_id = %s ORDER BY order_index",
         (draft["id"],),
     )
@@ -51,6 +52,18 @@ def _draft_dict(cur, row: dict) -> dict:
             "start_seconds": float(item["start_seconds"]),
             "end_seconds": float(item["end_seconds"]),
             "text": item["text"],
+            "clip_id": str(item["source_clip_id"]) if item["source_clip_id"] else None,
+            "line_index": item["source_line_index"],
+            "source_start_seconds": (
+                float(item["source_start_seconds"])
+                if item["source_start_seconds"] is not None
+                else None
+            ),
+            "source_end_seconds": (
+                float(item["source_end_seconds"])
+                if item["source_end_seconds"] is not None
+                else None
+            ),
         }
         for item in cur.fetchall()
     ]
@@ -137,3 +150,347 @@ def request_draft_generation(
         dedupe_key=f"generate_drafts:{project_id}",
     )
     return {"job_id": job_id, "status": "pending"}
+
+
+# ── 草稿编辑器人工微调（ticket 08） ──
+
+MIN_SEGMENT_SECONDS = 0.5
+MIN_SUBTITLE_SECONDS = 0.2
+ORDER_SHIFT = 100000
+
+
+def _require_draft_row(cur, draft_id) -> dict:
+    cur.execute(
+        f"SELECT {DRAFT_COLUMNS} FROM drafts WHERE id = %s FOR UPDATE", (str(draft_id),)
+    )
+    row = cur.fetchone()
+    if row is None:
+        raise AppError("draft_not_found", "草稿不存在", 404)
+    return row
+
+
+def _fetch_draft(cur, draft_id) -> dict:
+    cur.execute(f"SELECT {DRAFT_COLUMNS} FROM drafts WHERE id = %s", (str(draft_id),))
+    return _draft_dict(cur, cur.fetchone())
+
+
+def _validate_segment_bounds(cur, project_id, clip_id, start_seconds, end_seconds) -> None:
+    try:
+        start = float(start_seconds)
+        end = float(end_seconds)
+    except (TypeError, ValueError):
+        raise AppError("invalid_segment", "选段起止时间必须是数字", 400)
+    if start < 0 or end <= start or end - start < MIN_SEGMENT_SECONDS:
+        raise AppError(
+            "invalid_segment",
+            f"选段起止时间必须在素材时长范围内，且起始时间小于结束时间（最短 {MIN_SEGMENT_SECONDS} 秒）",
+            400,
+        )
+    cur.execute(
+        "SELECT id, project_id, status, duration_seconds FROM source_clips WHERE id = %s",
+        (str(clip_id),),
+    )
+    clip = cur.fetchone()
+    if clip is None or str(clip["project_id"]) != str(project_id):
+        raise AppError("clip_not_found", "素材不存在或不属于该草稿所在项目", 404)
+    if clip["status"] != "ready":
+        raise AppError("clip_not_ready", "素材尚未就绪，不能加入草稿", 409)
+    duration = float(clip["duration_seconds"] or 0)
+    if end > duration + 0.001:
+        raise AppError(
+            "invalid_segment",
+            f"选段结束时间超出素材时长（素材时长 {duration:.1f} 秒）",
+            400,
+        )
+
+
+def _recompute_draft(cur, draft_id) -> None:
+    """任意改动后重算草稿时间轴：按选段重建字幕（保留人工编辑文本）、聚合分类、更新提示语标志。"""
+    from app.service.clips import CONTENT_CATEGORIES
+
+    draft_id = str(draft_id)
+    cur.execute(
+        "SELECT id, clip_id, order_index, source_start_seconds, source_end_seconds "
+        "FROM draft_segments WHERE draft_id = %s ORDER BY order_index, id",
+        (draft_id,),
+    )
+    segments = cur.fetchall()
+
+    # 人工编辑过的字幕文本（按来源血缘保留）
+    cur.execute(
+        "SELECT source_clip_id, source_line_index, text FROM draft_subtitles "
+        "WHERE draft_id = %s AND source_clip_id IS NOT NULL AND source_line_index IS NOT NULL",
+        (draft_id,),
+    )
+    edited_text = {
+        (str(row["source_clip_id"]), int(row["source_line_index"])): row["text"]
+        for row in cur.fetchall()
+    }
+
+    clip_ids = sorted({str(segment["clip_id"]) for segment in segments})
+    lines_by_clip: dict[str, list[dict]] = {}
+    clip_info: dict[str, dict] = {}
+    if clip_ids:
+        cur.execute(
+            "SELECT id, content_category, content_category_source, duration_seconds "
+            "FROM source_clips WHERE id = ANY(%s)",
+            (clip_ids,),
+        )
+        for row in cur.fetchall():
+            clip_info[str(row["id"])] = row
+        cur.execute(
+            "SELECT clip_id, line_index, start_seconds, end_seconds, text FROM transcript_lines "
+            "WHERE clip_id = ANY(%s) ORDER BY line_index",
+            (clip_ids,),
+        )
+        for row in cur.fetchall():
+            lines_by_clip.setdefault(str(row["clip_id"]), []).append(row)
+
+    subtitles: list[dict] = []
+    offset = 0.0
+    for segment in segments:
+        clip_id = str(segment["clip_id"])
+        start = float(segment["source_start_seconds"])
+        end = float(segment["source_end_seconds"])
+        for line in lines_by_clip.get(clip_id, []):
+            inter_start = max(float(line["start_seconds"]), start)
+            inter_end = min(float(line["end_seconds"]), end)
+            if inter_end - inter_start < MIN_SUBTITLE_SECONDS:
+                continue
+            text = edited_text.get((clip_id, int(line["line_index"])), line["text"])
+            subtitles.append(
+                {
+                    "start_seconds": round(offset + inter_start - start, 3),
+                    "end_seconds": round(offset + inter_end - start, 3),
+                    "text": text,
+                    "clip_id": clip_id,
+                    "line_index": int(line["line_index"]),
+                    "source_start_seconds": round(inter_start, 3),
+                    "source_end_seconds": round(inter_end, 3),
+                }
+            )
+        offset += end - start
+    subtitles.sort(key=lambda item: (item["start_seconds"], item["end_seconds"]))
+
+    cur.execute("DELETE FROM draft_subtitles WHERE draft_id = %s", (draft_id,))
+    for order_index, subtitle in enumerate(subtitles):
+        cur.execute(
+            "INSERT INTO draft_subtitles (draft_id, order_index, start_seconds, end_seconds, text, "
+            "source_clip_id, source_line_index, source_start_seconds, source_end_seconds) "
+            "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)",
+            (
+                draft_id,
+                order_index,
+                subtitle["start_seconds"],
+                subtitle["end_seconds"],
+                subtitle["text"],
+                subtitle["clip_id"],
+                subtitle["line_index"],
+                subtitle["source_start_seconds"],
+                subtitle["source_end_seconds"],
+            ),
+        )
+
+    # 内容分类按选段总时长占比重新聚合；平票保守取「知识科普」
+    durations: dict[str, float] = {}
+    sources: dict[str, set[str]] = {}
+    for segment in segments:
+        info = clip_info.get(str(segment["clip_id"]), {})
+        category = (
+            info.get("content_category")
+            if info.get("content_category") in CONTENT_CATEGORIES
+            else "知识科普"
+        )
+        durations[category] = durations.get(category, 0.0) + (
+            float(segment["source_end_seconds"]) - float(segment["source_start_seconds"])
+        )
+        sources.setdefault(category, set()).add(info.get("content_category_source") or "fallback")
+
+    if durations:
+        max_duration = max(durations.values())
+        winners = sorted(
+            category
+            for category, duration in durations.items()
+            if abs(duration - max_duration) < 1e-9
+        )
+        content_category = winners[0] if len(winners) == 1 else "知识科普"
+        category_sources = sources.get(content_category, set())
+        if not category_sources:
+            category_source = "fallback"
+        elif category_sources == {"manual"}:
+            category_source = "manual"
+        elif "fallback" in category_sources:
+            category_source = "fallback"
+        else:
+            category_source = "llm"
+    else:
+        content_category, category_source = None, None
+
+    cur.execute(
+        "UPDATE drafts SET content_category = %s, category_source = %s, "
+        "includes_disclaimer = %s, updated_at = now() WHERE id = %s",
+        (
+            content_category,
+            category_source,
+            content_category == "知识科普",
+            draft_id,
+        ),
+    )
+
+
+def update_draft_segment(
+    draft_id,
+    segment_id: int,
+    *,
+    source_start_seconds: float | None = None,
+    source_end_seconds: float | None = None,
+) -> dict:
+    with open_connection() as conn, conn.cursor() as cur:
+        draft = _require_draft_row(cur, draft_id)
+        cur.execute(
+            "SELECT id, clip_id, source_start_seconds, source_end_seconds FROM draft_segments "
+            "WHERE id = %s AND draft_id = %s FOR UPDATE",
+            (int(segment_id), str(draft_id)),
+        )
+        segment = cur.fetchone()
+        if segment is None:
+            raise AppError("segment_not_found", "选段不存在", 404)
+        new_start = (
+            float(segment["source_start_seconds"])
+            if source_start_seconds is None
+            else float(source_start_seconds)
+        )
+        new_end = (
+            float(segment["source_end_seconds"])
+            if source_end_seconds is None
+            else float(source_end_seconds)
+        )
+        _validate_segment_bounds(cur, draft["project_id"], segment["clip_id"], new_start, new_end)
+        cur.execute(
+            "UPDATE draft_segments SET source_start_seconds = %s, source_end_seconds = %s "
+            "WHERE id = %s",
+            (round(new_start, 3), round(new_end, 3), int(segment_id)),
+        )
+        _recompute_draft(cur, draft_id)
+        return _fetch_draft(cur, draft_id)
+
+
+def add_draft_segment(
+    draft_id,
+    *,
+    clip_id,
+    source_start_seconds: float,
+    source_end_seconds: float,
+    position_index: int | None = None,
+) -> dict:
+    with open_connection() as conn, conn.cursor() as cur:
+        draft = _require_draft_row(cur, draft_id)
+        _validate_segment_bounds(
+            cur, draft["project_id"], clip_id, source_start_seconds, source_end_seconds
+        )
+        cur.execute(
+            "SELECT id, order_index FROM draft_segments WHERE draft_id = %s "
+            "ORDER BY order_index, id FOR UPDATE",
+            (str(draft_id),),
+        )
+        segments = cur.fetchall()
+        if position_index is None:
+            position = len(segments)
+        else:
+            position = int(position_index)
+            if position < 0 or position > len(segments):
+                raise AppError("invalid_segment_position", "插入位置不合法", 400)
+        # 两阶段更新 order_index，避免唯一约束中间态冲突
+        cur.execute(
+            "UPDATE draft_segments SET order_index = order_index + %s WHERE draft_id = %s",
+            (ORDER_SHIFT, str(draft_id)),
+        )
+        for index, segment in enumerate(segments):
+            final_index = index if index < position else index + 1
+            cur.execute(
+                "UPDATE draft_segments SET order_index = %s WHERE id = %s",
+                (final_index, segment["id"]),
+            )
+        cur.execute(
+            "INSERT INTO draft_segments (draft_id, clip_id, order_index, source_start_seconds, "
+            "source_end_seconds) VALUES (%s, %s, %s, %s, %s)",
+            (
+                str(draft_id),
+                str(clip_id),
+                position,
+                round(float(source_start_seconds), 3),
+                round(float(source_end_seconds), 3),
+            ),
+        )
+        _recompute_draft(cur, draft_id)
+        return _fetch_draft(cur, draft_id)
+
+
+def delete_draft_segment(draft_id, segment_id: int) -> dict:
+    with open_connection() as conn, conn.cursor() as cur:
+        _require_draft_row(cur, draft_id)
+        cur.execute(
+            "SELECT id FROM draft_segments WHERE id = %s AND draft_id = %s FOR UPDATE",
+            (int(segment_id), str(draft_id)),
+        )
+        if cur.fetchone() is None:
+            raise AppError("segment_not_found", "选段不存在", 404)
+        cur.execute(
+            "SELECT count(*) AS n FROM draft_segments WHERE draft_id = %s", (str(draft_id),)
+        )
+        if cur.fetchone()["n"] <= 1:
+            raise AppError("draft_requires_segment", "草稿至少需要保留一个选段", 400)
+        cur.execute("DELETE FROM draft_segments WHERE id = %s", (int(segment_id),))
+        cur.execute(
+            "UPDATE draft_segments SET order_index = order_index + %s WHERE draft_id = %s",
+            (ORDER_SHIFT, str(draft_id)),
+        )
+        cur.execute(
+            "SELECT id FROM draft_segments WHERE draft_id = %s ORDER BY order_index",
+            (str(draft_id),),
+        )
+        for index, row in enumerate(cur.fetchall()):
+            cur.execute(
+                "UPDATE draft_segments SET order_index = %s WHERE id = %s", (index, row["id"])
+            )
+        _recompute_draft(cur, draft_id)
+        return _fetch_draft(cur, draft_id)
+
+
+def reorder_draft_segments(draft_id, segment_ids: list[int]) -> dict:
+    with open_connection() as conn, conn.cursor() as cur:
+        _require_draft_row(cur, draft_id)
+        cur.execute(
+            "SELECT id FROM draft_segments WHERE draft_id = %s FOR UPDATE", (str(draft_id),)
+        )
+        existing = {int(row["id"]) for row in cur.fetchall()}
+        requested = [int(segment_id) for segment_id in segment_ids]
+        if len(requested) != len(existing) or set(requested) != existing:
+            raise AppError("invalid_segment_order", "选段顺序不完整或包含未知选段", 400)
+        cur.execute(
+            "UPDATE draft_segments SET order_index = order_index + %s WHERE draft_id = %s",
+            (ORDER_SHIFT, str(draft_id)),
+        )
+        for index, segment_id in enumerate(requested):
+            cur.execute(
+                "UPDATE draft_segments SET order_index = %s WHERE id = %s AND draft_id = %s",
+                (index, segment_id, str(draft_id)),
+            )
+        _recompute_draft(cur, draft_id)
+        return _fetch_draft(cur, draft_id)
+
+
+def update_draft_subtitle(draft_id, subtitle_id: int, text: str) -> dict:
+    content = (text or "").strip()
+    if not content:
+        raise AppError("validation_error", "字幕文本不能为空", 422)
+    with open_connection() as conn, conn.cursor() as cur:
+        _require_draft_row(cur, draft_id)
+        cur.execute(
+            "UPDATE draft_subtitles SET text = %s WHERE id = %s AND draft_id = %s RETURNING id",
+            (content, int(subtitle_id), str(draft_id)),
+        )
+        if cur.fetchone() is None:
+            raise AppError("subtitle_not_found", "字幕不存在", 404)
+        cur.execute("UPDATE drafts SET updated_at = now() WHERE id = %s", (str(draft_id),))
+        return _fetch_draft(cur, draft_id)

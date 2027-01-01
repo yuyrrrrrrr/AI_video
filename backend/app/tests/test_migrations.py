@@ -9,7 +9,12 @@ def test_migrations_apply_idempotently():
     admin, db_name, test_dsn = create_temp_database()
     try:
         first = apply_migrations(test_dsn)
-        assert first == ["001_init_schema.sql", "002_seed_defaults.sql", "003_agent_tables.sql"]
+        assert first == [
+            "001_init_schema.sql",
+            "002_seed_defaults.sql",
+            "003_agent_tables.sql",
+            "004_draft_subtitle_source.sql",
+        ]
 
         second = apply_migrations(test_dsn)
         assert second == []

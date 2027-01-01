@@ -315,6 +315,10 @@ export interface DraftSubtitle {
   start_seconds: number
   end_seconds: number
   text: string
+  clip_id?: string | null
+  line_index?: number | null
+  source_start_seconds?: number | null
+  source_end_seconds?: number | null
 }
 
 export interface Draft {
@@ -366,6 +370,78 @@ export function fetchDrafts(projectId: string): Promise<Draft[]> {
 export function fetchProjectJobs(projectId: string, kind?: string): Promise<JobRecord[]> {
   const query = kind ? `?kind=${encodeURIComponent(kind)}` : ''
   return apiFetch<JobRecord[]>(`/api/v1/projects/${projectId}/jobs${query}`)
+}
+
+// ── 草稿编辑器与口播脚本（ticket 08） ──
+
+export interface ScriptRecord {
+  id: string
+  project_id: string
+  topic_id: string | null
+  content: string
+  created_at: string
+  updated_at: string
+}
+
+export function addDraftSegment(
+  draftId: string,
+  payload: {
+    clip_id: string
+    source_start_seconds: number
+    source_end_seconds: number
+    position_index?: number | null
+  },
+): Promise<Draft> {
+  return apiFetch<Draft>(`/api/v1/drafts/${draftId}/segments`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+}
+
+export function updateDraftSegment(
+  draftId: string,
+  segmentId: number,
+  payload: { source_start_seconds?: number; source_end_seconds?: number },
+): Promise<Draft> {
+  return apiFetch<Draft>(`/api/v1/drafts/${draftId}/segments/${segmentId}`, {
+    method: 'PATCH',
+    body: JSON.stringify(payload),
+  })
+}
+
+export function deleteDraftSegment(draftId: string, segmentId: number): Promise<Draft> {
+  return apiFetch<Draft>(`/api/v1/drafts/${draftId}/segments/${segmentId}`, {
+    method: 'DELETE',
+  })
+}
+
+export function reorderDraftSegments(draftId: string, segmentIds: number[]): Promise<Draft> {
+  return apiFetch<Draft>(`/api/v1/drafts/${draftId}/segments/order`, {
+    method: 'PATCH',
+    body: JSON.stringify({ segment_ids: segmentIds }),
+  })
+}
+
+export function updateDraftSubtitle(
+  draftId: string,
+  subtitleId: number,
+  text: string,
+): Promise<Draft> {
+  return apiFetch<Draft>(`/api/v1/drafts/${draftId}/subtitles/${subtitleId}`, {
+    method: 'PATCH',
+    body: JSON.stringify({ text }),
+  })
+}
+
+export function fetchProjectScripts(projectId: string): Promise<ScriptRecord[]> {
+  return apiFetch<ScriptRecord[]>(`/api/v1/projects/${projectId}/scripts`)
+}
+
+export function updateScript(scriptId: string, content: string): Promise<ScriptRecord> {
+  return apiFetch<ScriptRecord>(`/api/v1/scripts/${scriptId}`, {
+    method: 'PATCH',
+    body: JSON.stringify({ content }),
+  })
 }
 
 // ── 大模型工厂与模型控制台（ticket 05） ──
