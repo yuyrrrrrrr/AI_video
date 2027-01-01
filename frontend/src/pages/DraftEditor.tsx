@@ -3,14 +3,19 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   CATEGORY_SOURCE_LABELS,
   CONTENT_CATEGORIES,
+  EXPORT_STATUS_LABELS,
   acknowledgeDraftCompliance,
   addDraftSegment,
   clipMediaUrl,
+  createExport,
   deleteDraftSegment,
   describeError,
+  exportDownloadUrl,
   fetchDraftCompliance,
+  fetchDraftExports,
   fetchProjectScripts,
   reorderDraftSegments,
+  retryExport,
   updateDraftCategory,
   updateDraftSegment,
   updateDraftSubtitle,
@@ -22,6 +27,7 @@ import {
   type Draft,
   type DraftSegment,
   type DraftSubtitle,
+  type ExportRecord,
   type ScriptRecord,
 } from '../api/client'
 
@@ -275,6 +281,12 @@ export function DraftEditor({ draft, clips, onUpdated }: DraftEditorProps) {
           </div>
         </div>
       )}
+
+      <ExportPanel
+        draftId={draft.id}
+        canExport={compliance ? compliance.can_export : true}
+        refreshToken={`${draft.updated_at}|${compliance?.acknowledged ?? false}|${compliance?.hits.length ?? 0}`}
+      />
 
       <div className="editor-layout">
         {/* 9:16 预览播放器：使用对应素材版本（就绪工作副本），叠加当前字幕 */}
@@ -674,5 +686,142 @@ export function ScriptsPanel({ projectId }: { projectId: string }) {
         </div>
       )}
     </>
+  )
+}
+
+
+function ExportPanel({
+  draftId,
+  canExport,
+  refreshToken,
+}: {
+  draftId: string
+  canExport: boolean
+  refreshToken: string
+}) {
+  const [exports, setExports] = useState<ExportRecord[]>([])
+  const [creating, setCreating] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  const load = useCallback(async () => {
+    try {
+      setExports(await fetchDraftExports(draftId))
+    } catch (err) {
+      setError(describeError(err))
+    }
+  }, [draftId])
+
+  useEffect(() => {
+    load()
+  }, [load, refreshToken])
+
+  const latest = exports[0] ?? null
+  const active = latest && (latest.status === 'pending' || latest.status === 'running')
+
+  useEffect(() => {
+    if (!active) return
+    const timer = window.setInterval(() => {
+      load()
+    }, 1500)
+    return () => window.clearInterval(timer)
+  }, [active, load])
+
+  const handleExport = async () => {
+    setCreating(true)
+    setError(null)
+    try {
+      const created = await createExport(draftId)
+      setExports((prev) => [created, ...prev])
+    } catch (err) {
+      setError(describeError(err))
+    } finally {
+      setCreating(false)
+    }
+  }
+
+  const handleRetry = async () => {
+    if (!latest) return
+    try {
+      const retried = await retryExport(latest.id)
+      setExports((prev) => prev.map((item) => (item.id === retried.id ? retried : item)))
+      setError(null)
+    } catch (err) {
+      setError(describeError(err))
+    }
+  }
+
+  return (
+    <div className="export-panel">
+      <div className="analysis-title">成片导出（1080×1920 · 30fps · H.264 + AAC · 烧录字幕）</div>
+      {error && <div className="error-banner small">{error}</div>}
+      <div className="row-actions">
+        <button
+          type="button"
+          className="button primary"
+          onClick={handleExport}
+          disabled={creating || Boolean(active) || !canExport}
+          title={!canExport ? '存在未确认的违禁词命中，修改字幕或显式确认后可导出' : undefined}
+        >
+          {active ? '导出中…' : creating ? '提交中…' : '导出成片'}
+        </button>
+        {!canExport && (
+          <span className="field-hint danger-text">存在未确认的违禁词命中，暂不能导出</span>
+        )}
+      </div>
+
+      {latest && (
+        <div className="export-status">
+          <span
+            className={
+              latest.status === 'succeeded'
+                ? 'status-badge status-ready'
+                : latest.status === 'failed'
+                  ? 'status-badge status-failed'
+                  : 'status-badge status-processing'
+            }
+          >
+            {EXPORT_STATUS_LABELS[latest.status] ?? latest.status}
+            {latest.status === 'running' ? `（${latest.progress}%）` : ''}
+          </span>
+          {latest.status === 'running' && (
+            <div className="progress-bar">
+              <div className="progress-fill" style={{ width: `${latest.progress}%` }} />
+            </div>
+          )}
+          {latest.status === 'failed' && (
+            <>
+              <span className="field-hint danger-text">{latest.error_message ?? '导出失败'}</span>
+              <button type="button" className="button small" onClick={handleRetry}>
+                重试导出
+              </button>
+            </>
+          )}
+          {latest.status === 'succeeded' && (
+            <a className="button small primary" href={exportDownloadUrl(latest.id)}>
+              下载成片
+            </a>
+          )}
+        </div>
+      )}
+
+      {exports.length > 1 && (
+        <div className="export-history">
+          {exports.slice(1).map((item) => (
+            <div className="export-history-row" key={item.id}>
+              <span className="muted small-text">
+                {new Date(item.created_at).toLocaleString('zh-CN')} ·{' '}
+                {EXPORT_STATUS_LABELS[item.status] ?? item.status}
+                {item.error_message ? ` · ${item.error_message}` : ''}
+              </span>
+              {item.status === 'succeeded' && (
+                <a className="button small" href={exportDownloadUrl(item.id)}>
+                  下载
+                </a>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
   )
 }

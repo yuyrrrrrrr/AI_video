@@ -75,6 +75,11 @@ class Settings(BaseSettings):
     # 合规审查：可编辑的种子违禁词库文件（禁止类 / 提示类）
     compliance_lexicon_path: Path = Path("backend/app/resources/compliance_lexicon.json")
 
+    # 成片导出渲染：ASS 字幕字体（容器镜像使用 Noto Sans CJK；Windows 本地可用 Microsoft YaHei）
+    export_font_name: str = "Noto Sans CJK SC"
+    export_fonts_dir: str = ""
+    export_ffmpeg_path: str = ""  # 留空时优先用 imageio-ffmpeg 自带的 libass 版 ffmpeg
+
     # 大模型工厂：通义千问（主力）→ 豆包（备选）
     llm_primary_provider: str = "qwen"
     llm_backup_provider: str = "doubao"

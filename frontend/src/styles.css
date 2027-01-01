@@ -1054,3 +1054,55 @@ a.button {
   background: #fff4e0;
   color: #a05a00;
 }
+
+/* ── 成片导出（ticket 10） ── */
+
+.export-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border: 1px solid #e4e7eb;
+  border-radius: 10px;
+  background: #ffffff;
+}
+
+.export-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.progress-bar {
+  flex: 1;
+  min-width: 120px;
+  height: 8px;
+  border-radius: 999px;
+  background: #eef2f7;
+  overflow: hidden;
+}
+
+.progress-fill {
+  height: 100%;
+  background: #1f2933;
+  transition: width 0.3s ease;
+}
+
+.export-history {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.export-history-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+a.button {
+  display: inline-block;
+  text-decoration: none;
+}

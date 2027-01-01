@@ -34,7 +34,7 @@ class Worker:
         detector: FaceDetector | None = None,
         asr_adapter=None,
         llm_factory=None,
-        kinds: tuple[str, ...] = ("transcode", "mask", "analyze", "generate_drafts"),
+        kinds: tuple[str, ...] = ("transcode", "mask", "analyze", "generate_drafts", "export"),
     ) -> None:
         self._detector = detector
         self.asr_adapter = asr_adapter
@@ -311,11 +311,55 @@ def _handle_generate_drafts(job: dict, worker: Worker) -> None:
         )
 
 
+def _handle_export(job: dict, worker: Worker) -> None:
+    """单条成片导出：ffmpeg 渲染（9:16、ASS 字幕、科普提示语）并更新导出进度 / 状态。"""
+    from app.service import exports as export_service
+    from app.service.export_render import render_export
+
+    job_id = str(job["id"])
+    payload = job.get("payload") or {}
+    export_id = payload.get("export_id")
+    draft_id = payload.get("draft_id")
+    try:
+        export_service.get_export(export_id)
+    except Exception as exc:
+        tasks.finish_job(job_id, "failed", error_message=str(exc))
+        return
+
+    export_service.mark_export_running(export_id)
+
+    def report(percent: int) -> None:
+        tasks.update_job_progress(job_id, percent)
+        export_service.update_export_progress(export_id, percent)
+
+    try:
+        output_rel = f"exports/{export_id}/final.mp4"
+        output_abs = storage.resolve(output_rel)
+        render_export(draft_id, output_abs, progress_cb=report)
+        export_service.mark_export_succeeded(export_id, output_rel)
+        tasks.finish_job(
+            job_id, "succeeded", result={"export_id": str(export_id), "output_path": output_rel}
+        )
+        logger.info(
+            "export job succeeded",
+            extra={"job_id": job_id, "export_id": str(export_id), "draft_id": str(draft_id)},
+        )
+    except Exception as exc:
+        message = str(exc) or type(exc).__name__
+        export_service.mark_export_failed(export_id, message)
+        tasks.finish_job(job_id, "failed", error_message=message)
+        logger.exception(
+            "export job failed",
+            extra={"job_id": job_id, "export_id": str(export_id), "draft_id": str(draft_id)},
+        )
+
+
 _HANDLERS = {
     "transcode": _handle_transcode,
     "mask": _handle_mask,
     "analyze": _handle_analyze,
     "generate_drafts": _handle_generate_drafts,
+    "export": _handle_export,
 }
 
 
@@ -333,7 +377,7 @@ def run_pending_jobs_once(
         llm_factory=llm_factory,
         kinds=tuple(kinds)
         if kinds is not None
-        else ("transcode", "mask", "analyze", "generate_drafts"),
+        else ("transcode", "mask", "analyze", "generate_drafts", "export"),
     )
     return worker.run_once()
 

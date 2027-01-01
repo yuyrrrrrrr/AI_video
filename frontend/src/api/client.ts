@@ -560,3 +560,42 @@ export function updateDraftCategory(
     body: JSON.stringify({ content_category: category }),
   })
 }
+
+
+// ── 成片导出（ticket 10） ──
+
+export interface ExportRecord {
+  id: string
+  project_id: string
+  draft_id: string
+  batch_id: string | null
+  status: 'pending' | 'running' | 'succeeded' | 'failed'
+  progress: number
+  output_path: string | null
+  error_message: string | null
+  created_at: string
+  finished_at: string | null
+}
+
+export const EXPORT_STATUS_LABELS: Record<ExportRecord['status'], string> = {
+  pending: '排队中',
+  running: '导出中',
+  succeeded: '导出完成',
+  failed: '导出失败',
+}
+
+export function createExport(draftId: string): Promise<ExportRecord> {
+  return apiFetch<ExportRecord>(`/api/v1/drafts/${draftId}/exports`, { method: 'POST' })
+}
+
+export function fetchDraftExports(draftId: string): Promise<ExportRecord[]> {
+  return apiFetch<ExportRecord[]>(`/api/v1/drafts/${draftId}/exports`)
+}
+
+export function retryExport(exportId: string): Promise<ExportRecord> {
+  return apiFetch<ExportRecord>(`/api/v1/exports/${exportId}/retry`, { method: 'POST' })
+}
+
+export function exportDownloadUrl(exportId: string): string {
+  return `/api/v1/exports/${exportId}/download`
+}
