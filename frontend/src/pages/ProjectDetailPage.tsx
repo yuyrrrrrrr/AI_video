@@ -6,20 +6,28 @@ import {
   CATEGORY_SOURCE_LABELS,
   CLIP_STATUS_LABELS,
   CONTENT_CATEGORIES,
+  EXPORT_STATUS_LABELS,
   analyzeClip,
+  batchZipUrl,
+  createExportBatch,
   clipMediaUrl,
   deleteClip,
   describeError,
   fetchClipAnalysis,
   fetchDrafts,
   fetchProject,
+  fetchProjectBatches,
   fetchProjectJobs,
   fetchProjectTopics,
   generateDrafts,
+  getExportBatch,
+  exportDownloadUrl,
+  retryExportBatch,
   retryClip,
   updateClipCategory,
   updateClipMasking,
   uploadClips,
+  type BatchRecord,
   type Clip,
   type ClipAnalysis,
   type ContentCategory,
@@ -287,6 +295,10 @@ function DraftsSection({ projectId, clips }: { projectId: string; clips: Clip[] 
   const [generating, setGenerating] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
+  const [batchSelected, setBatchSelected] = useState<string[]>([])
+  const [batch, setBatch] = useState<BatchRecord | null>(null)
+  const [batchError, setBatchError] = useState<string | null>(null)
+  const [batchSubmitting, setBatchSubmitting] = useState(false)
 
   const reloadDrafts = useCallback(async () => {
     try {
@@ -305,7 +317,51 @@ function DraftsSection({ projectId, clips }: { projectId: string; clips: Clip[] 
     fetchProjectTopics(projectId)
       .then((list) => setTopics(list.filter((topic) => topic.adopted_at)))
       .catch(() => setTopics([]))
+    fetchProjectBatches(projectId)
+      .then((list) => setBatch(list[0] ?? null))
+      .catch(() => setBatch(null))
   }, [projectId, reloadDrafts])
+
+  const batchActive = batch != null && (batch.status === 'pending' || batch.status === 'running')
+  useEffect(() => {
+    if (!batch || !batchActive) return
+    const timer = window.setInterval(() => {
+      getExportBatch(batch.id)
+        .then(setBatch)
+        .catch((err: unknown) => setBatchError(describeError(err)))
+    }, 1500)
+    return () => window.clearInterval(timer)
+  }, [batch, batchActive])
+
+  const toggleBatchDraft = (draftId: string, checked: boolean) => {
+    setBatchSelected((prev) =>
+      checked ? [...new Set([...prev, draftId])] : prev.filter((id) => id !== draftId),
+    )
+  }
+
+  const handleBatchExport = async () => {
+    if (batchSelected.length === 0) return
+    setBatchSubmitting(true)
+    setBatchError(null)
+    try {
+      setBatch(await createExportBatch(projectId, batchSelected))
+      setBatchSelected([])
+    } catch (err) {
+      setBatchError(describeError(err))
+    } finally {
+      setBatchSubmitting(false)
+    }
+  }
+
+  const handleBatchRetry = async () => {
+    if (!batch) return
+    try {
+      setBatch(await retryExportBatch(batch.id))
+      setBatchError(null)
+    } catch (err) {
+      setBatchError(describeError(err))
+    }
+  }
 
   const waitForJob = async (jobId: string) => {
     for (let attempt = 0; attempt < 120; attempt += 1) {
@@ -429,18 +485,39 @@ function DraftsSection({ projectId, clips }: { projectId: string; clips: Clip[] 
         <>
           <div className="draft-tabs">
             {drafts.map((draft) => (
-              <button
-                key={draft.id}
-                type="button"
-                className={draft.id === selectedDraftId ? 'draft-tab active' : 'draft-tab'}
-                onClick={() => setSelectedDraftId(draft.id)}
-              >
-                <div className="draft-tab-title">{draft.title ?? '候选'}</div>
-                <div className="draft-tab-meta">
-                  {draft.total_duration_seconds.toFixed(1)} 秒 · {draft.content_category ?? '未分类'}
-                </div>
-              </button>
+              <div className="draft-tab-wrap" key={draft.id}>
+                <label className="draft-select" title="选择用于批量导出">
+                  <input
+                    type="checkbox"
+                    checked={batchSelected.includes(draft.id)}
+                    onChange={(event) => toggleBatchDraft(draft.id, event.target.checked)}
+                  />
+                  选
+                </label>
+                <button
+                  type="button"
+                  className={draft.id === selectedDraftId ? 'draft-tab active' : 'draft-tab'}
+                  onClick={() => setSelectedDraftId(draft.id)}
+                >
+                  <div className="draft-tab-title">{draft.title ?? '候选'}</div>
+                  <div className="draft-tab-meta">
+                    {draft.total_duration_seconds.toFixed(1)} 秒 · {draft.content_category ?? '未分类'}
+                  </div>
+                </button>
+              </div>
             ))}
+          </div>
+
+          <div className="batch-bar">
+            <button
+              type="button"
+              className="button primary"
+              disabled={batchSubmitting || batchSelected.length === 0}
+              onClick={handleBatchExport}
+            >
+              {batchSubmitting ? '提交中…' : `批量导出选中草稿（${batchSelected.length}）`}
+            </button>
+            <span className="muted small-text">逐条渲染成片后打包为 zip 下载</span>
           </div>
 
           {selectedDraft && (
@@ -456,6 +533,83 @@ function DraftsSection({ projectId, clips }: { projectId: string; clips: Clip[] 
             />
           )}
         </>
+      )}
+
+      {batchError && <div className="error-banner">{batchError}</div>}
+      {batch && (
+        <div className="card batch-panel">
+          <div className="analysis-title">批量导出批次</div>
+          <div className="export-status">
+            <span
+              className={
+                batch.status === 'succeeded'
+                  ? 'status-badge status-ready'
+                  : batch.status === 'failed'
+                    ? 'status-badge status-failed'
+                    : 'status-badge status-processing'
+              }
+            >
+              {EXPORT_STATUS_LABELS[batch.status] ?? batch.status}（{batch.progress}%）
+            </span>
+            <span className="muted small-text">
+              共 {batch.summary.total} 条 · 成功 {batch.summary.succeeded} · 失败{' '}
+              {batch.summary.failed}
+              {batch.summary.pending + batch.summary.running > 0
+                ? ` · 进行中 ${batch.summary.pending + batch.summary.running}`
+                : ''}
+            </span>
+            {batchActive && (
+              <div className="progress-bar">
+                <div className="progress-fill" style={{ width: `${batch.progress}%` }} />
+              </div>
+            )}
+            {batch.status === 'succeeded' && batch.zip_available && (
+              <a className="button small primary" href={batchZipUrl(batch.id)}>
+                下载 zip
+              </a>
+            )}
+            {batch.status === 'failed' && batch.zip_available && (
+              <a className="button small" href={batchZipUrl(batch.id)}>
+                下载部分成功 zip
+              </a>
+            )}
+            {batch.status === 'failed' && (
+              <button type="button" className="button small" onClick={handleBatchRetry}>
+                重试失败项
+              </button>
+            )}
+          </div>
+          {batch.error_message && (
+            <div className="error-banner small">{batch.error_message}</div>
+          )}
+          <div className="batch-items">
+            {batch.items.map((item) => (
+              <div className="batch-item" key={item.id}>
+                <span className="segment-name">{item.draft_title ?? item.draft_id.slice(0, 8)}</span>
+                <span
+                  className={
+                    item.status === 'succeeded'
+                      ? 'status-badge status-ready'
+                      : item.status === 'failed'
+                        ? 'status-badge status-failed'
+                        : 'status-badge status-processing'
+                  }
+                >
+                  {EXPORT_STATUS_LABELS[item.status] ?? item.status}
+                  {item.status === 'running' ? ` ${item.progress}%` : ''}
+                </span>
+                {item.error_message && (
+                  <span className="field-hint danger-text">{item.error_message}</span>
+                )}
+                {item.status === 'succeeded' && (
+                  <a className="button small" href={exportDownloadUrl(item.id)}>
+                    下载成片
+                  </a>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
       )}
       <ScriptsPanel projectId={projectId} />
     </>

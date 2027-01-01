@@ -34,7 +34,7 @@ class Worker:
         detector: FaceDetector | None = None,
         asr_adapter=None,
         llm_factory=None,
-        kinds: tuple[str, ...] = ("transcode", "mask", "analyze", "generate_drafts", "export"),
+        kinds: tuple[str, ...] = ("transcode", "mask", "analyze", "generate_drafts", "export", "batch_export"),
     ) -> None:
         self._detector = detector
         self.asr_adapter = asr_adapter
@@ -354,12 +354,83 @@ def _handle_export(job: dict, worker: Worker) -> None:
         )
 
 
+def _handle_batch_export(job: dict, worker: Worker) -> None:
+    """批量导出：逐条渲染未成功的成片，成功后打包 zip；部分失败生成失败报告并可重试。"""
+    from app.service import export_batches as batch_service
+    from app.service import exports as export_service
+    from app.service.export_render import render_export
+
+    job_id = str(job["id"])
+    payload = job.get("payload") or {}
+    batch_id = payload.get("batch_id")
+    try:
+        batch = batch_service.get_batch(batch_id)
+    except Exception as exc:
+        tasks.finish_job(job_id, "failed", error_message=str(exc))
+        return
+
+    batch_service.mark_batch_running(batch_id)
+    items = batch["items"]
+    total = max(len(items), 1)
+
+    for index, item in enumerate(items):
+        if item["status"] == "succeeded":
+            continue
+        export_id = item["id"]
+        draft_id = item["draft_id"]
+        export_service.mark_export_running(export_id)
+
+        def report(percent: int, index: int = index, export_id: str = export_id) -> None:
+            export_service.update_export_progress(export_id, percent)
+            overall = int(((index + percent / 100.0) / total) * 100)
+            tasks.update_job_progress(job_id, min(overall, 99))
+
+        try:
+            output_rel = f"exports/{export_id}/final.mp4"
+            render_export(draft_id, storage.resolve(output_rel), progress_cb=report)
+            export_service.mark_export_succeeded(export_id, output_rel)
+        except Exception as exc:
+            export_service.mark_export_failed(export_id, str(exc) or type(exc).__name__)
+
+    final = batch_service.get_batch(batch_id)
+    succeeded = [item for item in final["items"] if item["status"] == "succeeded"]
+    failed = [item for item in final["items"] if item["status"] == "failed"]
+    zip_rel = batch_service.build_zip(batch_id, succeeded) if succeeded else None
+
+    if failed:
+        error_message = (
+            f"{len(failed)} 条导出失败，{len(succeeded)} 条成功"
+            if succeeded
+            else f"{len(failed)} 条导出失败"
+        )
+        batch_service.mark_batch_finished(
+            batch_id, "failed", zip_path=zip_rel, error_message=error_message
+        )
+        tasks.finish_job(job_id, "failed", error_message=error_message)
+        logger.warning(
+            "batch export finished with failures",
+            extra={"job_id": job_id, "batch_id": str(batch_id), "failed": len(failed)},
+        )
+    else:
+        batch_service.mark_batch_finished(batch_id, "succeeded", zip_path=zip_rel)
+        tasks.finish_job(
+            job_id,
+            "succeeded",
+            result={"batch_id": str(batch_id), "zip_path": zip_rel, "export_count": len(succeeded)},
+        )
+        logger.info(
+            "batch export succeeded",
+            extra={"job_id": job_id, "batch_id": str(batch_id), "export_count": len(succeeded)},
+        )
+
+
 _HANDLERS = {
     "transcode": _handle_transcode,
     "mask": _handle_mask,
     "analyze": _handle_analyze,
     "generate_drafts": _handle_generate_drafts,
     "export": _handle_export,
+    "batch_export": _handle_batch_export,
 }
 
 
@@ -377,7 +448,7 @@ def run_pending_jobs_once(
         llm_factory=llm_factory,
         kinds=tuple(kinds)
         if kinds is not None
-        else ("transcode", "mask", "analyze", "generate_drafts", "export"),
+        else ("transcode", "mask", "analyze", "generate_drafts", "export", "batch_export"),
     )
     return worker.run_once()
 

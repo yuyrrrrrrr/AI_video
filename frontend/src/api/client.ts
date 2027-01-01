@@ -599,3 +599,47 @@ export function retryExport(exportId: string): Promise<ExportRecord> {
 export function exportDownloadUrl(exportId: string): string {
   return `/api/v1/exports/${exportId}/download`
 }
+
+
+// ── 批量导出 zip（ticket 11） ──
+
+export interface BatchItem extends ExportRecord {
+  draft_title: string | null
+}
+
+export interface BatchRecord {
+  id: string
+  project_id: string
+  status: 'pending' | 'running' | 'succeeded' | 'failed'
+  zip_path: string | null
+  error_message: string | null
+  created_at: string
+  finished_at: string | null
+  progress: number
+  zip_available: boolean
+  summary: { total: number; succeeded: number; failed: number; pending: number; running: number }
+  items: BatchItem[]
+}
+
+export function createExportBatch(projectId: string, draftIds: string[]): Promise<BatchRecord> {
+  return apiFetch<BatchRecord>(`/api/v1/projects/${projectId}/export-batches`, {
+    method: 'POST',
+    body: JSON.stringify({ draft_ids: draftIds }),
+  })
+}
+
+export function fetchProjectBatches(projectId: string): Promise<BatchRecord[]> {
+  return apiFetch<BatchRecord[]>(`/api/v1/projects/${projectId}/export-batches`)
+}
+
+export function getExportBatch(batchId: string): Promise<BatchRecord> {
+  return apiFetch<BatchRecord>(`/api/v1/export-batches/${batchId}`)
+}
+
+export function retryExportBatch(batchId: string): Promise<BatchRecord> {
+  return apiFetch<BatchRecord>(`/api/v1/export-batches/${batchId}/retry`, { method: 'POST' })
+}
+
+export function batchZipUrl(batchId: string): string {
+  return `/api/v1/export-batches/${batchId}/download`
+}

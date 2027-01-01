@@ -1106,3 +1106,62 @@ a.button {
   display: inline-block;
   text-decoration: none;
 }
+
+/* ── 批量导出批次（ticket 11） ── */
+
+.draft-tab-wrap {
+  display: flex;
+  align-items: stretch;
+  border: 1px solid #cbd2d9;
+  border-radius: 10px;
+  overflow: hidden;
+  background: #ffffff;
+}
+
+.draft-tab-wrap .draft-tab {
+  border: none;
+  border-radius: 0;
+}
+
+.draft-select {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 10px;
+  border-right: 1px solid #e4e7eb;
+  background: #f8fafc;
+  font-size: 12px;
+  color: #52606d;
+  cursor: pointer;
+}
+
+.batch-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 4px 0 12px;
+}
+
+.batch-panel {
+  margin-top: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.batch-items {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.batch-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 8px;
+  border: 1px solid #eef2f7;
+  border-radius: 8px;
+  font-size: 13px;
+}
